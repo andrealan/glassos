@@ -28,8 +28,9 @@ Ubuntu/Debian, or Windows with WSL Ubuntu:
 sudo apt install gcc-riscv64-unknown-elf qemu-system-misc python3 make
 ```
 
-macOS (Homebrew): the compiler is called `riscv64-elf-gcc`, so pass
-`TOOLPREFIX=riscv64-elf-` to `make` (for example `make TOOLPREFIX=riscv64-elf- qemu`).
+macOS (Homebrew): the compiler is called `riscv64-elf-gcc`. The Makefile
+detects which name is installed, so the same commands work on Linux and macOS
+(to force a prefix, use for example `make TOOLPREFIX=riscv64-elf- qemu`).
 
 ```bash
 brew install riscv64-elf-gcc qemu

@@ -12,14 +12,14 @@ pubblico di prevederlo**. I numeri giusti sono scritti qui sotto.
 
 ## Preparazione (prima della lezione)
 
-Dalla cartella `glassos`, sul Mac (su Linux togli `TOOLPREFIX=riscv64-elf-`):
+Dalla cartella `glassos` (gli stessi comandi valgono su Mac e su Linux):
 
 ```bash
 git pull
 ```
 
 ```bash
-make TOOLPREFIX=riscv64-elf- demo D=demos/block1-tour.txt
+make demo D=demos/block1-tour.txt
 ```
 
 Il comando esegue tutto il tour senza interazione e crea:
@@ -34,7 +34,7 @@ Apri anche un terminale con caratteri grandi per la parte A.
 Avvia GlassOS:
 
 ```bash
-make TOOLPREFIX=riscv64-elf- qemu
+make qemu
 ```
 
 **1. Il boot e i livelli di privilegio (cap. 6).**

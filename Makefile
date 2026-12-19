@@ -3,7 +3,13 @@
 #          make demo D=demos/fifo-sjf.txt   run a demo and draw the Gantt chart
 #          make qemu-gdb  start QEMU waiting for gdb on port 1234
 
-TOOLPREFIX ?= riscv64-unknown-elf-
+# Compiler prefix: Linux packages use riscv64-unknown-elf-, Homebrew uses
+# riscv64-elf-. Detected automatically; override with make TOOLPREFIX=...
+ifndef TOOLPREFIX
+TOOLPREFIX := $(shell if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then echo riscv64-unknown-elf-; \
+                elif command -v riscv64-elf-gcc >/dev/null 2>&1; then echo riscv64-elf-; \
+                else echo riscv64-unknown-elf-; fi)
+endif
 CC      = $(TOOLPREFIX)gcc
 OBJDUMP = $(TOOLPREFIX)objdump
 QEMU   ?= qemu-system-riscv64
