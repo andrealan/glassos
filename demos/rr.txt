@@ -1,0 +1,10 @@
+# Lezione 3 - Round robin: tempo di risposta contro turnaround (OSTEP cap. 7.7)
+# Stessi tre job, prima con SJF poi con RR a quanto 1 e quanto 5.
+trace on
+sched sjf
+job 20 & job 20 & job 20
+sched rr q=1
+job 20 & job 20 & job 20
+sched rr q=5
+job 20 & job 20 & job 20
+trace off

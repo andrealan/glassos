@@ -1,0 +1,16 @@
+# Lezione 3 - Lottery scheduling (OSTEP cap. 9)
+#
+# 1) Due job uguali con gli stessi biglietti: finiscono quasi insieme
+#    (unfairness vicina a 1), ma solo in media.
+trace on
+sched lottery q=1 seed=42
+job 40 & job 40
+#
+# 2) Un job con il triplo dei biglietti ottiene circa il 75% della CPU
+#    finché sono entrambi in esecuzione.
+t=300 job 40 & t=100 job 40
+#
+# 3) Con job più lunghi la lotteria è più equa (fig. 9.2): prova anche
+#    a cambiare seed e a confrontare.
+job 200 & job 200
+trace off

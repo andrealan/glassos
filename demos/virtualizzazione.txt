@@ -1,0 +1,4 @@
+# Lezione 1-2 - La CPU virtualizzata (OSTEP cap. 2) e fork/wait (cap. 5)
+cpu A 3 & cpu B 3 & cpu C 3
+forkdemo
+ps
