@@ -1,49 +1,55 @@
 # GlassOS
 
-Un sistema operativo giocattolo "di vetro", per mostrare dal vivo i concetti di
-[OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/). Gira su RISC-V a 64 bit
-dentro QEMU, è scritto in C (circa 2000 righe di kernel) e ogni evento
-importante esce sulla seriale come riga di traccia. Uno script Python
-trasforma la traccia in un diagramma di Gantt e nelle metriche del libro,
-e stampa il comando del simulatore OSTEP che modella lo stesso esperimento.
+*English | [Italiano](README.it.md)*
 
-Questo è il **blocco 1** (lezioni 1-3): processi, `fork/exec/wait`, trap,
-timer, context switch e cinque politiche di scheduling intercambiabili a caldo.
+A "glass box" toy operating system for demonstrating the concepts of
+[OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) live. It runs on 64-bit
+RISC-V inside QEMU, is written in C (about 2000 lines of kernel), and every
+important event is printed on the serial console as a trace line. A Python
+script turns the trace into a Gantt chart and the book's metrics, and prints
+the OSTEP simulator command that models the same experiment.
 
-- [Requisiti](#requisiti)
-- [Uso](#uso)
-- [Confronto con i simulatori di OSTEP](#confronto-con-i-simulatori-di-ostep)
-- [Come funziona il blocco 1](#come-funziona-il-blocco-1)
-- [Mappa dei file](#mappa-dei-file)
-- [Prossimi blocchi](#prossimi-blocchi)
+This is **block 1** (lectures 1-3): processes, `fork/exec/wait`, traps,
+the timer, context switches and five scheduling policies that can be swapped
+while the system is running.
 
-## Requisiti
+> **Language note:** the OS was written for an Italian course, so the shell
+> messages, the demo scripts, the code comments and the Gantt output are in
+> Italian. Commands and program names are the same in both languages.
 
-Ubuntu/Debian, oppure Windows con WSL Ubuntu:
+- [Requirements](#requirements)
+- [Usage](#usage)
+- [Comparison with the OSTEP simulators](#comparison-with-the-ostep-simulators)
+- [How block 1 works](#how-block-1-works)
+- [File map](#file-map)
+- [Next blocks](#next-blocks)
+
+## Requirements
+
+Ubuntu/Debian, or Windows with WSL Ubuntu:
 
 ```bash
 sudo apt install gcc-riscv64-unknown-elf qemu-system-misc python3 make
 ```
 
-macOS (Homebrew): il compilatore si chiama `riscv64-elf-gcc`, quindi a `make`
-va passato `TOOLPREFIX=riscv64-elf-` (ad esempio `make TOOLPREFIX=riscv64-elf- qemu`).
+macOS (Homebrew): the compiler is called `riscv64-elf-gcc`, so pass
+`TOOLPREFIX=riscv64-elf-` to `make` (for example `make TOOLPREFIX=riscv64-elf- qemu`).
 
 ```bash
 brew install riscv64-elf-gcc qemu
 ```
 
-Se Homebrew si ferma con *"Your Command Line Tools (CLT) does not support macOS"*,
-bisogna aggiornare gli strumenti da sviluppatore di Apple
-(Impostazioni di Sistema → Generali → Aggiornamento software, oppure
-`sudo xcode-select --install`) e poi ripetere `brew install`.
+If Homebrew stops with *"Your Command Line Tools (CLT) does not support macOS"*,
+update Apple's developer tools (System Settings → General → Software Update,
+or `sudo xcode-select --install`) and run `brew install` again.
 
-## Uso
+## Usage
 
 ```bash
 make qemu
 ```
 
-Avvia la shell. Si esce con `halt`, oppure con Ctrl-A e poi x.
+This starts the shell. Exit with `halt`, or with Ctrl-A followed by x.
 
 ```text
 glass$ help
@@ -53,354 +59,355 @@ glass$ job 30 & iojob 1 3 10
 glass$ ps
 ```
 
-Non c'è ancora un file system (arriva nel blocco 5), quindi comandi come `ls`
-non esistono: i programmi disponibili sono quelli elencati da `help`.
+There is no file system yet (it arrives in block 5), so commands such as `ls`
+do not exist: the available programs are the ones listed by `help`.
 
-### Le demo
+### Demos
 
-Le demo pronte stanno in `demos/` ed eseguono una sequenza di comandi:
+The ready-made demos live in `demos/` and run a sequence of shell commands:
 
 ```bash
 make demo D=demos/fifo-sjf.txt
 ```
 
-Ogni demo stampa il Gantt nel terminale e crea `out/<demo>.log` (l'output
-completo) e `out/<demo>.html` (il Gantt grafico, da proiettare in aula).
+Each demo prints the Gantt chart in the terminal and creates `out/<demo>.log`
+(the full output) and `out/<demo>.html` (a graphical Gantt chart, ready to
+project in class).
 
-| Demo | Lezione | Cosa mostra |
+| Demo | Lecture | What it shows |
 |---|---|---|
-| `virtualizzazione.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP cap. 2), `forkdemo` (cap. 5), `ps` |
-| `fifo-sjf.txt` | 3 | Il convoy effect di FIFO e come lo risolve SJF (cap. 7) |
-| `rr.txt` | 3 | Tempo di risposta contro turnaround: SJF, RR con quanto 1 e 5 (cap. 7) |
-| `mlfq.txt` | 3 | Retrocessione, starvation, boost, job che inganna lo scheduler (cap. 8, fig. 8.3-8.6) |
-| `lottery.txt` | 3 | Biglietti, unfairness e job lunghi contro job corti (cap. 9, fig. 9.2) |
+| `virtualizzazione.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP ch. 2), `forkdemo` (ch. 5), `ps` |
+| `fifo-sjf.txt` | 3 | The FIFO convoy effect and how SJF fixes it (ch. 7) |
+| `rr.txt` | 3 | Response time versus turnaround: SJF, RR with quantum 1 and 5 (ch. 7) |
+| `mlfq.txt` | 3 | Demotion, starvation, boost, a job that games the scheduler (ch. 8, fig. 8.3-8.6) |
+| `lottery.txt` | 3 | Tickets, unfairness, long jobs versus short jobs (ch. 9, fig. 9.2) |
 
-Per scrivere una demo nuova basta un file di testo con i comandi della shell.
-Le righe che iniziano con `#` sono commenti e compaiono nel log.
+A new demo is just a text file of shell commands. Lines starting with `#`
+are comments and show up in the log.
 
-### I comandi della shell
+### Shell commands
 
-| Comando | Effetto |
+| Command | Effect |
 |---|---|
-| `sched` | mostra la politica corrente |
-| `sched fifo\|sjf\|stcf\|rr\|mlfq\|lottery [q=N] [allot=N] [boost=N] [levels=N] [stay=0\|1] [seed=N]` | cambia politica a caldo |
-| `trace on\|off` | accende o spegne la traccia |
-| `ps` | tabella dei processi e memoria libera |
-| `A & B & C` | lancia più programmi che arrivano **nello stesso tick** |
-| `t=N prog` | dà N biglietti della lotteria a `prog` |
+| `sched` | show the current policy |
+| `sched fifo\|sjf\|stcf\|rr\|mlfq\|lottery [q=N] [allot=N] [boost=N] [levels=N] [stay=0\|1] [seed=N]` | switch policy on the fly |
+| `trace on\|off` | turn the trace on or off |
+| `ps` | process table and free memory |
+| `A & B & C` | start several programs that arrive **in the same tick** |
+| `t=N prog` | give `prog` N lottery tickets |
 | `echo`, `help`, `halt` | |
 
-Programmi utente:
+User programs:
 
-| Programma | Cosa fa |
+| Program | What it does |
 |---|---|
-| `job N` | usa N tick di CPU e termina: è il "job" dei simulatori |
-| `iojob C I R` | R volte: C tick di CPU, poi I tick di I/O |
-| `cpu STR [N]` | `cpu.c` del capitolo 2: stampa STR ogni secondo |
-| `forkdemo` | `p2.c` del capitolo 5: fork e wait |
+| `job N` | uses N ticks of CPU and exits: the "job" of the simulators |
+| `iojob C I R` | R times: C ticks of CPU, then I ticks of I/O |
+| `cpu STR [N]` | `cpu.c` from chapter 2: prints STR every second |
+| `forkdemo` | `p2.c` from chapter 5: fork and wait |
 
-1 tick = 10 ms. Tutte le durate sono in tick, come le unità di tempo dei simulatori.
+1 tick = 10 ms. All durations are in ticks, like the time units of the simulators.
 
-### Debug
+### Debugging
 
 ```bash
 make qemu-gdb
 ```
 
-In un altro terminale:
+In another terminal:
 
 ```bash
 gdb-multiarch build/kernel.elf -ex 'target remote :1234'
 ```
 
-`build/kernel.asm` contiene il disassemblato del kernel con il sorgente C.
+`build/kernel.asm` contains the kernel disassembly interleaved with the C source.
 
-## Confronto con i simulatori di OSTEP
+## Comparison with the OSTEP simulators
 
-Gli esperimenti delle demo sono stati confrontati con
+The demo experiments were checked against
 [ostep-homework](https://github.com/remzi-arpacidusseau/ostep-homework):
 
-| Esperimento | GlassOS | Simulatore |
+| Experiment | GlassOS | Simulator |
 |---|---|---|
-| FIFO, job 30,5,5 | risposta 21,67, turnaround 35,00 | `scheduler.py`: identico |
-| SJF, job 30,5,5 | risposta 5,00, turnaround 18,33 | identico |
-| SJF, job 20,20,20 | turnaround 40,00 | identico |
-| RR q=1, job 20,20,20 | risposta 1,00, turnaround 59,00 | identico |
-| RR q=5, job 20,20,20 | risposta 5,00, turnaround 55,00 | identico |
-| MLFQ, esperimenti 1-4 di `mlfq.txt` | | `mlfq.py`: identico |
-| MLFQ con `stay=0` e I/O (esperimento 5) | turnaround 51 e 70 | `mlfq.py`: 48 e 71 |
+| FIFO, jobs 30,5,5 | response 21.67, turnaround 35.00 | `scheduler.py`: identical |
+| SJF, jobs 30,5,5 | response 5.00, turnaround 18.33 | identical |
+| SJF, jobs 20,20,20 | turnaround 40.00 | identical |
+| RR q=1, jobs 20,20,20 | response 1.00, turnaround 59.00 | identical |
+| RR q=5, jobs 20,20,20 | response 5.00, turnaround 55.00 | identical |
+| MLFQ, experiments 1-4 of `mlfq.txt` | | `mlfq.py`: identical |
+| MLFQ with `stay=0` and I/O (experiment 5) | turnaround 51 and 70 | `mlfq.py`: 48 and 71 |
 
-Con `stay=0` e I/O le differenze di qualche tick vengono dall'ordine in cui
-`mlfq.py` gestisce la fine dell'I/O rispetto al quanto: una buona domanda da fare agli studenti.
-Per la lotteria il generatore casuale è diverso, quindi si confronta
-l'andamento (l'unfairness che cresce verso 1 con job lunghi), non i singoli tick.
+With `stay=0` and I/O, the few-tick differences come from the order in which
+`mlfq.py` handles the end of an I/O relative to the quantum: a good question
+for students. The lottery uses a different random number generator, so compare
+the trend (unfairness approaching 1 with long jobs), not individual ticks.
 
-## Come funziona il blocco 1
+## How block 1 works
 
-Il blocco 1 copre la prima parte di OSTEP, la **virtualizzazione della CPU**
-(capitoli 4-9). La spiegazione segue quattro domande: chi esegue cosa, come
-vive un processo, cosa succede a ogni tick e come si osserva tutto.
+Block 1 covers the first part of OSTEP, **CPU virtualization** (chapters 4-9).
+The explanation follows four questions: who runs what, how a process lives,
+what happens on every tick, and how to observe all of it.
 
-### 1. I tre livelli di privilegio
+### 1. The three privilege levels
 
 ```
 ┌─────────────────────────────────────────┐
-│ U-mode   init, sh, job, cpu ...         │  programmi utente
+│ U-mode   init, sh, job, cpu ...         │  user programs
 ├─────────────────────────────────────────┤
-│ S-mode   kernel GlassOS                 │  il "nostro" sistema operativo
+│ S-mode   GlassOS kernel                 │  "our" operating system
 ├─────────────────────────────────────────┤
-│ M-mode   OpenSBI (il firmware)          │  fa da BIOS: timer, spegnimento
+│ M-mode   OpenSBI (the firmware)         │  acts as the BIOS: timer, shutdown
 ├─────────────────────────────────────────┤
-│ QEMU     una macchina RISC-V emulata    │  CPU, RAM 128 MB, UART
+│ QEMU     an emulated RISC-V machine     │  CPU, 128 MB RAM, UART
 └─────────────────────────────────────────┘
 ```
 
-Il processore RISC-V ha tre modalità: Machine, Supervisor e User. Sono il
-"modo utente" e il "modo kernel" del capitolo 6, più un livello firmware sotto.
-Un programma in U-mode non può toccare l'hardware: per qualsiasi cosa deve
-chiedere al kernel.
+The RISC-V processor has three modes: Machine, Supervisor and User. They are
+the "user mode" and "kernel mode" of chapter 6, plus a firmware level
+underneath. A program in U-mode cannot touch the hardware: for anything at all
+it has to ask the kernel.
 
-**Avvio** (`kernel/entry.S`, `kernel/main.c`):
+**Boot** (`kernel/entry.S`, `kernel/main.c`):
 
-1. OpenSBI salta a `0x80200000`, dove c'è `_entry`. Le righe "Domain0",
-   "Boot HART"… che si vedono all'accensione sono OpenSBI che si presenta.
-2. `_entry` azzera la memoria non inizializzata, prepara uno stack e chiama `main()`.
+1. OpenSBI jumps to `0x80200000`, where `_entry` lives. The "Domain0",
+   "Boot HART"… lines you see at power-on are OpenSBI introducing itself.
+2. `_entry` clears uninitialized memory, sets up a stack and calls `main()`.
 3. `main()`:
-   - mette tutta la RAM libera in una lista di pagine (`kalloc.c`);
-   - accende la paginazione (`vm.c`);
-   - programma il timer a 100 Hz, cioè un interrupt ogni 10 ms;
-   - crea il primo processo, `init`.
-4. Da lì entra nel ciclo dello scheduler e non ne esce più.
-5. `init` crea la shell `sh`. Tutto il resto lo lanci tu.
+   - puts all free RAM on a list of pages (`kalloc.c`);
+   - turns on paging (`vm.c`);
+   - programs the timer at 100 Hz, that is one interrupt every 10 ms;
+   - creates the first process, `init`.
+4. From there it enters the scheduler loop and never leaves it.
+5. `init` creates the shell `sh`. You start everything else.
 
-### 2. Il processo (capitoli 4-5)
+### 2. The process (chapters 4-5)
 
-Un processo è una `struct proc` (`kernel/proc.h`). Contiene:
+A process is a `struct proc` (`kernel/proc.h`). It contains:
 
-- **pid**, nome, genitore;
-- **stato**;
-- **pagetable**: la sua memoria privata;
-- **trapframe**: i registri del programma, salvati quando entra nel kernel;
-- **context**: i registri del kernel, salvati quando cede la CPU;
-- **statistiche**: arrivo, prima esecuzione, fine, CPU usata. Servono per le metriche del capitolo 7;
-- **campi per le politiche**: livello MLFQ, biglietti, durata dichiarata.
+- **pid**, name, parent;
+- **state**;
+- **pagetable**: its private memory;
+- **trapframe**: the program's registers, saved when it enters the kernel;
+- **context**: the kernel's registers, saved when it gives up the CPU;
+- **statistics**: arrival, first run, end, CPU used. They feed the chapter 7 metrics;
+- **policy fields**: MLFQ level, tickets, declared length.
 
-Gli stati sono quelli della figura 4.2 del libro, con due aggiunte:
+The states are those of figure 4.2 in the book, with two additions:
 
 ```
-           fork()                     lo scheduler lo sceglie
+           fork()                     the scheduler picks it
  [HELD] ─────────────► [RUNNABLE] ───────────────────────► [RUNNING]
                           ▲   ▲   ◄─────────────────────────   │  │
-                          │   │     tick: la politica           │  │
-                          │   │     gli toglie la CPU           │  │
-                          │   └──── wakeup ◄── [SLEEPING] ◄─────┘  │  sleep / wait / lettura
+                          │   │     tick: the policy            │  │
+                          │   │     takes the CPU away          │  │
+                          │   └──── wakeup ◄── [SLEEPING] ◄─────┘  │  sleep / wait / read
                           │                                        │
-                                                   exit()  ──► [ZOMBIE] ──► wait() del padre lo libera
+                                                   exit()  ──► [ZOMBIE] ──► the parent's wait() frees it
 ```
 
-- **HELD** è il "cancello" della shell. Con `job 30 & job 5 & job 5` la shell
-  crea i tre processi tenendoli fermi, poi li libera tutti insieme. Così
-  arrivano allo stesso tick, come nei simulatori, dove tutti i job partono a t=0.
-  Senza il cancello, il timer potrebbe far partire il primo job prima che il
-  secondo esista.
-- **ZOMBIE**: il processo è finito, ma il padre non ha ancora raccolto il suo
-  codice di uscita con `wait()`.
+- **HELD** is the shell's "gate". With `job 30 & job 5 & job 5` the shell
+  creates the three processes while holding them back, then releases them all
+  at once. They therefore arrive in the same tick, as in the simulators, where
+  every job starts at t=0. Without the gate, the timer could start the first
+  job before the second one exists.
+- **ZOMBIE**: the process has finished, but its parent has not yet collected
+  its exit status with `wait()`.
 
-**Le quattro chiamate del capitolo 5** (`proc.c`, `exec.c`):
+**The four calls of chapter 5** (`proc.c`, `exec.c`):
 
-- `fork()` copia pagina per pagina la memoria del padre e i suoi registri. Al
-  figlio restituisce 0, al padre il pid del figlio.
-- `exec()` butta via la memoria e carica un nuovo programma (un file ELF), con
-  gli argomenti sullo stack. Non c'è ancora un file system: i programmi utente
-  sono incorporati nell'immagine del kernel (vedi `build/userprogs.S`).
-- `exit()` rende il processo zombie e sveglia il padre.
-- `wait()` aspetta un figlio zombie e ne libera la memoria.
+- `fork()` copies the parent's memory page by page, and its registers. It
+  returns 0 to the child and the child's pid to the parent.
+- `exec()` throws the memory away and loads a new program (an ELF file), with
+  its arguments on the stack. There is no file system yet: user programs are
+  embedded in the kernel image (see `build/userprogs.S`).
+- `exit()` turns the process into a zombie and wakes its parent.
+- `wait()` waits for a zombie child and frees its memory.
 
-Con questi quattro ingredienti la shell (`user/sh.c`, funzione `runline`)
-funziona come la shell Unix descritta nel capitolo 5.
+With these four ingredients the shell (`user/sh.c`, function `runline`) works
+like the Unix shell described in chapter 5.
 
-### 3. Limited direct execution (capitolo 6)
+### 3. Limited direct execution (chapter 6)
 
-È il cuore del blocco. Il programma utente gira **direttamente** sulla CPU,
-alla massima velocità. Il kernel riprende il controllo solo in due casi.
+This is the heart of the block. The user program runs **directly** on the
+CPU, at full speed. The kernel gets control back in only two cases.
 
-**Caso A: il programma chiede qualcosa (chiamata di sistema).** Per esempio `write(1, "ciao", 4)`:
+**Case A: the program asks for something (a system call).** For example `write(1, "hello", 5)`:
 
 ```
  user:   li a7, SYS_write ; ecall            (user/usys.S)
-            │  il processore passa in S-mode e salta a uservec
- kernel: uservec      salva i 31 registri nel trapframe     (kernelvec.S)
-         usertrap     capisce il motivo: è una ecall          (trap.c)
-         syscall      legge a7 e chiama sys_write            (syscall.c)
-         usertrapret  prepara il ritorno
-         userret      ricarica i registri ; sret             (kernelvec.S)
-            │  il processore torna in U-mode, all'istruzione dopo ecall
- user:   continua, con il risultato in a0
+            │  the processor switches to S-mode and jumps to uservec
+ kernel: uservec      saves the 31 registers in the trapframe  (kernelvec.S)
+         usertrap     works out the reason: an ecall            (trap.c)
+         syscall      reads a7 and calls sys_write             (syscall.c)
+         usertrapret  prepares the return
+         userret      reloads the registers ; sret             (kernelvec.S)
+            │  the processor returns to U-mode, at the instruction after ecall
+ user:   continues, with the result in a0
 ```
 
-**Caso B: il programma non vuole cedere la CPU (interrupt del timer).** Un
-`job` fa solo calcoli e non chiamerebbe mai il kernel. Ogni 10 ms il timer lo
-interrompe con lo stesso percorso, ma con un motivo diverso:
+**Case B: the program will not give up the CPU (timer interrupt).** A `job`
+only computes and would never call the kernel. Every 10 ms the timer
+interrupts it along the same path, but for a different reason:
 
 ```
-usertrap → clockintr()       ticks++, sveglia chi dorme, eventuale boost MLFQ
-         → p->runtime++       contabilità della CPU
-         → policy->tick(p)    LA POLITICA DECIDE: togliere la CPU? (1 = sì)
-         → yield()            se sì: rimetti p in coda e torna allo scheduler
+usertrap → clockintr()       ticks++, wake sleepers, MLFQ boost if due
+         → p->runtime++       CPU accounting
+         → policy->tick(p)    THE POLICY DECIDES: take the CPU away? (1 = yes)
+         → yield()            if yes: put p back in the queue and return to the scheduler
 ```
 
-È il "cooperativo contro non cooperativo" del libro. Senza il timer,
-`job 1000` terrebbe la CPU per sempre.
+This is the book's "cooperative versus non-cooperative" approach. Without the
+timer, `job 1000` would keep the CPU forever.
 
-**Il context switch** (`kernel/swtch.S`, `scheduler()` in `kernel/proc.c`):
+**The context switch** (`kernel/swtch.S`, `scheduler()` in `kernel/proc.c`):
 
 ```c
 for (;;) {
-    p = policy->pick();               // chi tocca?
-    if (!p) { wfi(); continue; }      // nessuno: dormi fino al prossimo interrupt
+    p = policy->pick();               // whose turn is it?
+    if (!p) { wfi(); continue; }      // nobody: sleep until the next interrupt
     p->state = RUNNING;
-    kvmuse(p->pagetable);             // passa alla memoria di p
-    swtch(&cpu.ctx, &p->ctx);         // salva i registri dello scheduler, carica quelli di p
-    // ...qui si torna quando p cede la CPU
+    kvmuse(p->pagetable);             // switch to p's memory
+    swtch(&cpu.ctx, &p->ctx);         // save the scheduler's registers, load p's
+    // ...we come back here when p gives up the CPU
 }
 ```
 
-`swtch` sono 29 istruzioni assembly: salva 14 registri, ne carica altri 14 e
-fa `ret`. Quel `ret` "ritorna" nel codice di un altro processo: è tutta qui la
-magia della figura 6.3.
+`swtch` is 29 assembly instructions: it saves 14 registers, loads 14 others
+and executes `ret`. That `ret` "returns" into another process's code: that is
+the whole trick behind figure 6.3.
 
-**Una CPU, kernel non interrompibile.** Il kernel gira con gli interrupt
-spenti, tranne nel ciclo idle dello scheduler, quindi non servono lock. È
-voluto: nel blocco 3 si accendono più CPU e si vede cosa si rompe.
+**One CPU, non-interruptible kernel.** The kernel runs with interrupts off,
+except in the scheduler's idle loop, so it needs no locks. This is on purpose:
+in block 3 more CPUs are turned on and we see what breaks.
 
-### 4. Le politiche sono plugin (capitoli 7-9)
+### 4. Policies are plugins (chapters 7-9)
 
-Il ciclo dello scheduler non sa niente di FIFO o MLFQ: chiede tutto a una
-`struct sched_policy` (`kernel/sched.h`):
+The scheduler loop knows nothing about FIFO or MLFQ: it delegates everything to
+a `struct sched_policy` (`kernel/sched.h`):
 
 ```c
 struct sched_policy {
   const char *name;
-  void (*init)(void);                          // svuota le code
-  void (*enqueue)(struct proc *p, int why);    // p diventa pronto
-  struct proc *(*pick)(void);                  // sceglie il prossimo
-  int (*tick)(struct proc *cur);               // a ogni tick: 1 = togli la CPU a cur
-  void (*global_tick)(void);                   // opzionale (es. boost MLFQ)
+  void (*init)(void);                          // empty the queues
+  void (*enqueue)(struct proc *p, int why);    // p becomes ready
+  struct proc *(*pick)(void);                  // choose the next one
+  int (*tick)(struct proc *cur);               // on every tick: 1 = take the CPU from cur
+  void (*global_tick)(void);                   // optional (e.g. MLFQ boost)
 };
 ```
 
-Ogni politica sta in un suo file breve:
+Each policy lives in its own short file:
 
-| File | Righe | L'idea in una frase |
+| File | Lines | The idea in one sentence |
 |---|---|---|
-| `sched_fifo.c` | 13 | una coda; `tick` restituisce sempre 0, quindi nessuno viene mai interrotto |
-| `sched_sjf.c` | 43 | `pick` sceglie il job più corto; STCF in più controlla a ogni tick se in coda c'è un job più corto |
-| `sched_rr.c` | 22 | `tick` conta il quanto; quando finisce, il job torna in fondo alla coda |
-| `sched_mlfq.c` | 90 | le 5 regole del capitolo 8, una per blocco di codice, con commenti |
-| `sched_lottery.c` | 56 | somma i biglietti, estrae un numero, cammina nella coda fino al vincitore |
+| `sched_fifo.c` | 13 | one queue; `tick` always returns 0, so nobody is ever interrupted |
+| `sched_sjf.c` | 43 | `pick` chooses the shortest job; STCF also checks on every tick whether a shorter job is waiting |
+| `sched_rr.c` | 22 | `tick` counts the quantum; when it runs out, the job goes to the back of the queue |
+| `sched_mlfq.c` | 90 | the five rules of chapter 8, one block of code each, with comments |
+| `sched_lottery.c` | 56 | add up the tickets, draw a number, walk the queue until the winner |
 
-`sched mlfq q=2 ...` cambia politica **mentre il sistema gira**: le code
-vengono ricostruite con i processi pronti.
+`sched mlfq q=2 ...` switches policy **while the system is running**: the
+queues are rebuilt from the ready processes.
 
-Due scelte da conoscere:
+Two design choices worth knowing:
 
-- **L'oracolo.** SJF ha bisogno di sapere quanto durano i job, ma un vero
-  sistema operativo non può saperlo (lo dice il libro nel capitolo 7). Qui
-  glielo dice la shell, leggendo `30` da `job 30`.
-- **I burst dichiarati.** `job 30` dice al kernel "sto per usare 30 tick"
-  (`sysctl(SC_BURST)`). Se il job finisce proprio su un tick, il kernel non gli
-  toglie la CPU un istante prima che chiami `exit`. Senza questa accortezza RR
-  con quanto 1 darebbe turnaround medio 60 invece di 59.
+- **The oracle.** SJF needs to know how long each job is, but a real operating
+  system cannot know that (the book says so in chapter 7). Here the shell
+  tells it, by reading `30` from `job 30`.
+- **Declared bursts.** `job 30` tells the kernel "I am about to use 30 ticks"
+  (`sysctl(SC_BURST)`). If the job finishes exactly on a tick, the kernel does
+  not take the CPU away a moment before it calls `exit`. Without this, RR with
+  quantum 1 would give an average turnaround of 60 instead of 59.
 
-**Esercizio:** aggiungere lo stride scheduling (capitolo 9.6) come sesta
-politica. Servono un file `kernel/sched_stride.c`, una voce in `policies[]` in
-`kernel/sched.c` e una in `polnames[]` in `user/sh.c` (più la costante
-`SP_STRIDE` in `include/syscall.h`).
+**Exercise:** add stride scheduling (chapter 9.6) as a sixth policy. You need a
+file `kernel/sched_stride.c`, an entry in `policies[]` in `kernel/sched.c`, one
+in `polnames[]` in `user/sh.c`, and the constant `SP_STRIDE` in
+`include/syscall.h`.
 
-### 5. Come si osserva tutto
+### 5. How to observe everything
 
-Con `trace on`, ogni decisione del kernel stampa una riga. Questo è un estratto
-reale di `sched sjf` seguito da `job 30 & job 5 & job 5`:
+With `trace on`, every kernel decision prints a line. This is a real excerpt
+from `sched sjf` followed by `job 30 & job 5 & job 5`:
 
 ```
-@ t=3 cpu=0 BATCH n=3                        la shell apre il cancello
-@ t=3 cpu=0 ARRIVE pid=3 name=sh tickets=100  arrivano i tre job (non hanno
-@ t=3 cpu=0 ARRIVE pid=4 name=sh tickets=100  ancora fatto exec, quindi si
-@ t=3 cpu=0 ARRIVE pid=5 name=sh tickets=100  chiamano ancora "sh")
-@ t=3 cpu=0 BLOCK pid=2 why=wait             la shell aspetta i figli
-@ t=3 cpu=0 RUN pid=4 level=0                SJF sceglie pid 4, uno dei job da 5
+@ t=3 cpu=0 BATCH n=3                        the shell opens the gate
+@ t=3 cpu=0 ARRIVE pid=3 name=sh tickets=100  the three jobs arrive (they have
+@ t=3 cpu=0 ARRIVE pid=4 name=sh tickets=100  not called exec yet, so they
+@ t=3 cpu=0 ARRIVE pid=5 name=sh tickets=100  are still called "sh")
+@ t=3 cpu=0 BLOCK pid=2 why=wait             the shell waits for its children
+@ t=3 cpu=0 RUN pid=4 level=0                SJF picks pid 4, one of the 5-tick jobs
 @ t=3 cpu=0 EXEC pid=4 name=job args=5
-@ t=8 cpu=0 EXIT pid=4 status=0 runtime=5    finito dopo 5 tick di CPU
+@ t=8 cpu=0 EXIT pid=4 status=0 runtime=5    done after 5 ticks of CPU
 @ t=8 cpu=0 WAKE pid=2
-@ t=8 cpu=0 RUN pid=5 level=0                l'altro job da 5
+@ t=8 cpu=0 RUN pid=5 level=0                the other 5-tick job
 @ t=8 cpu=0 EXEC pid=5 name=job args=5
 @ t=13 cpu=0 EXIT pid=5 status=0 runtime=5
-@ t=13 cpu=0 RUN pid=3 level=0               infine il job da 30
+@ t=13 cpu=0 RUN pid=3 level=0               finally the 30-tick job
 @ t=13 cpu=0 EXEC pid=3 name=job args=30
 ```
 
-Eventi possibili: `POLICY`, `BATCH`, `SPAWN`, `ARRIVE`, `EXEC`, `RUN`,
+Possible events: `POLICY`, `BATCH`, `SPAWN`, `ARRIVE`, `EXEC`, `RUN`,
 `PREEMPT`, `YIELD`, `BLOCK`, `WAKE`, `EXIT`, `PRIO`, `BOOST`, `LOTTERY`.
-Il campo `cpu` è già pronto per il blocco 3, quando le CPU saranno più di una.
+The `cpu` field is already there for block 3, when there will be more than one CPU.
 
-`tools/gantt.py` legge queste righe e ricostruisce per ogni job gli intervalli
-in cui era in esecuzione, pronto o bloccato. Da lì disegna il Gantt e calcola
-risposta, turnaround e attesa con le formule del capitolo 7. Ogni numero del
-diagramma viene quindi da un evento reale del kernel, non da un modello.
+`tools/gantt.py` reads these lines and rebuilds, for each job, the intervals
+in which it was running, ready or blocked. From those it draws the Gantt chart
+and computes response, turnaround and wait time with the chapter 7 formulas.
+Every number in the chart therefore comes from a real kernel event, not from a model.
 
-### La memoria, per ora minima
+### Memory, minimal for now
 
-Ogni processo ha la sua tabella delle pagine Sv39, ma solo perché `fork` ne ha bisogno:
+Each process has its own Sv39 page table, but only because `fork` needs one:
 
-- il kernel è mappato in ogni processo, senza il bit U, quindi il programma non può toccarlo;
-- la memoria utente sta nel secondo gigabyte (codice da `0x40001000`, stack sotto `0x80000000`);
-- un accesso a un indirizzo non mappato termina il processo con "page fault".
+- the kernel is mapped into every process without the U bit, so the program cannot touch it;
+- user memory lives in the second gigabyte (code from `0x40001000`, stack below `0x80000000`);
+- accessing an unmapped address kills the process with a "page fault".
 
-Il blocco 2 renderà tutto questo osservabile e didattico (lezioni 4-9).
+Block 2 will make all of this observable and teachable (lectures 4-9).
 
-### In che ordine leggere il codice
+### Suggested reading order
 
-1. `kernel/proc.h`: com'è fatto un processo
-2. `user/sh.c`, funzione `runline`: fork, exec e wait visti dall'utente
+1. `kernel/proc.h`: what a process looks like
+2. `user/sh.c`, function `runline`: fork, exec and wait seen from user space
 3. `kernel/trap.c`: limited direct execution
-4. `kernel/kernelvec.S` e `kernel/swtch.S`: l'assembly, breve
+4. `kernel/kernelvec.S` and `kernel/swtch.S`: the assembly, which is short
 5. `scheduler()` in `kernel/proc.c`
-6. `kernel/sched_rr.c`, poi `kernel/sched_mlfq.c`
+6. `kernel/sched_rr.c`, then `kernel/sched_mlfq.c`
 
-## Mappa dei file
+## File map
 
 ```text
 kernel/
-  entry.S         boot: OpenSBI salta qui in modalità supervisor
-  main.c          inizializzazione
-  kernelvec.S     ingresso delle trap (dal kernel e dall'utente) e ritorno all'utente
-  trap.c          chiamate di sistema, timer, eccezioni: "limited direct execution" (cap. 6)
-  swtch.S         il context switch (cap. 6)
-  proc.c          processi, fork/exit/wait, sleep/wakeup, ciclo dello scheduler (cap. 4-6)
-  sched.c         interfaccia delle politiche, sysctl
-  sched_fifo.c    FIFO                          (cap. 7)
-  sched_sjf.c     SJF e STCF                    (cap. 7)
-  sched_rr.c      round robin                   (cap. 7)
-  sched_mlfq.c    MLFQ con le 5 regole del libro (cap. 8)
-  sched_lottery.c lottery                       (cap. 9)
-  exec.c          caricatore ELF (cap. 5)
-  vm.c            paginazione Sv39, minima      (cap. 18-20, approfondita nel blocco 2)
-  kalloc.c        allocatore di pagine fisiche  (cap. 17)
-  syscall.c       tabella delle chiamate di sistema
-  console.c       lettura di una riga dalla UART
+  entry.S         boot: OpenSBI jumps here in supervisor mode
+  main.c          initialization
+  kernelvec.S     trap entry (from the kernel and from user space) and return to user space
+  trap.c          system calls, timer, exceptions: "limited direct execution" (ch. 6)
+  swtch.S         the context switch (ch. 6)
+  proc.c          processes, fork/exit/wait, sleep/wakeup, scheduler loop (ch. 4-6)
+  sched.c         policy interface, sysctl
+  sched_fifo.c    FIFO                              (ch. 7)
+  sched_sjf.c     SJF and STCF                      (ch. 7)
+  sched_rr.c      round robin                       (ch. 7)
+  sched_mlfq.c    MLFQ with the book's five rules   (ch. 8)
+  sched_lottery.c lottery                           (ch. 9)
+  exec.c          ELF loader (ch. 5)
+  vm.c            Sv39 paging, minimal              (ch. 18-20, expanded in block 2)
+  kalloc.c        physical page allocator           (ch. 17)
+  syscall.c       system call table
+  console.c       reads a line from the UART
   uart.c, sbi.c, printf.c, string.c
-include/syscall.h numeri delle chiamate di sistema e chiavi di sysctl
-lib/format.c      printf condiviso tra kernel e programmi utente
-user/             init, shell e programmi, con una piccola libc
-tools/gantt.py    traccia -> Gantt ASCII/HTML + metriche + comando OSTEP equivalente
-tools/run.sh      esegue una demo in QEMU senza interazione
-demos/            gli script delle demo
+include/syscall.h system call numbers and sysctl keys
+lib/format.c      printf shared by the kernel and user programs
+user/             init, the shell and the programs, with a small libc
+tools/gantt.py    trace -> ASCII/HTML Gantt chart + metrics + equivalent OSTEP command
+tools/run.sh      runs a demo in QEMU without interaction
+demos/            the demo scripts
 ```
 
-## Prossimi blocchi
+## Next blocks
 
-1. ~~Lezioni 1-3: processi e scheduling~~
-2. Lezioni 4-9: base & bounds emulato, segmentazione, free list, paging, TLB software, swap
-3. Lezioni 10-15: più CPU, lock, strutture dati concorrenti, condition variable, semafori, rilevatore di deadlock
-4. Lezioni 16-18: driver, modello del disco e scheduling del disco, RAID
-5. Lezioni 19-22: file e directory, vsfs, FFS, journaling e fsck
+1. ~~Lectures 1-3: processes and scheduling~~
+2. Lectures 4-9: emulated base & bounds, segmentation, free list, paging, software TLB, swapping
+3. Lectures 10-15: multiple CPUs, locks, concurrent data structures, condition variables, semaphores, deadlock detector
+4. Lectures 16-18: drivers, disk model and disk scheduling, RAID
+5. Lectures 19-22: files and directories, vsfs, FFS, journaling and fsck
