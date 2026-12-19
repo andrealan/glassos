@@ -1,12 +1,12 @@
-// Accesso ai registri di controllo (CSR) di RISC-V in modalità supervisor.
+// Access to the RISC-V control and status registers (CSRs) in supervisor mode.
 #ifndef GLASSOS_RISCV_H
 #define GLASSOS_RISCV_H
 #include "types.h"
 
-#define SSTATUS_SPP   (1UL << 8)   // modalità precedente: 1 = supervisor, 0 = utente
-#define SSTATUS_SPIE  (1UL << 5)   // interrupt abilitati prima della trap
-#define SSTATUS_SIE   (1UL << 1)   // interrupt abilitati in supervisor
-#define SIE_STIE      (1UL << 5)   // abilita l'interrupt del timer
+#define SSTATUS_SPP   (1UL << 8)   // previous mode: 1 = supervisor, 0 = user
+#define SSTATUS_SPIE  (1UL << 5)   // interrupts enabled before the trap
+#define SSTATUS_SIE   (1UL << 1)   // interrupts enabled in supervisor mode
+#define SIE_STIE      (1UL << 5)   // enable the timer interrupt
 
 #define SCAUSE_INTR   (1UL << 63)
 #define SCAUSE_TIMER  (SCAUSE_INTR | 5)
@@ -33,7 +33,7 @@ static inline void wfi(void) { asm volatile("wfi"); }
 static inline void intr_on(void) { w_sstatus(r_sstatus() | SSTATUS_SIE); }
 static inline void intr_off(void) { w_sstatus(r_sstatus() & ~SSTATUS_SIE); }
 
-// Paginazione Sv39 (OSTEP cap. 18-20): 3 livelli da 512 voci, pagine da 4 KB.
+// Sv39 paging (OSTEP ch. 18-20): 3 levels of 512 entries, 4 KB pages.
 #define PTE_V (1L << 0)
 #define PTE_R (1L << 1)
 #define PTE_W (1L << 2)

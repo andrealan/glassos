@@ -1,6 +1,6 @@
-// Console: legge una riga dalla UART, con eco e cancellazione.
-// La UART viene letta a ogni tick, e solo se qualcuno sta aspettando input:
-// così i comandi già digitati restano in coda finché la shell non li chiede.
+// Console: reads one line from the UART, with echo and backspace.
+// The UART is read on every tick, and only if someone is waiting for input:
+// commands typed ahead stay queued until the shell asks for them.
 #include "defs.h"
 #include "proc.h"
 

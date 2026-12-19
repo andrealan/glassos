@@ -1,7 +1,7 @@
-// exec() (OSTEP cap. 5): sostituisce la memoria del processo con un nuovo programma.
+// exec() (OSTEP ch. 5): replaces the process's memory with a new program.
 //
-// Non c'è ancora un file system (arriva nel blocco 5): i programmi utente
-// sono file ELF incorporati nell'immagine del kernel (vedi build/userprogs.S).
+// There is no file system yet (it arrives in block 5): user programs are
+// ELF files embedded in the kernel image (see build/userprogs.S).
 #include "defs.h"
 #include "riscv.h"
 #include "proc.h"
@@ -35,7 +35,7 @@ int kexec(struct proc *p, const char *path, char **argv)
   if (!pt)
     return -1;
 
-  // Carica i segmenti del programma.
+  // Load the program's segments.
   for (int i = 0; i < eh->phnum; i++) {
     Elf64_Phdr *ph = (Elf64_Phdr *)(img + eh->phoff + i * eh->phentsize);
     if (ph->type != PT_LOAD || ph->memsz == 0)
@@ -50,17 +50,17 @@ int kexec(struct proc *p, const char *path, char **argv)
     for (uint64 va = PGROUNDDOWN(ph->vaddr); va < ph->vaddr + ph->memsz; va += PGSIZE)
       if (uvmmap(pt, va, perm) < 0)
         goto bad;
-    // la parte oltre filesz (.bss) resta a zero: kalloc azzera le pagine
+    // the part past filesz (.bss) stays zero: kalloc zeroes pages
     if (copyout_raw(pt, ph->vaddr, img + ph->off, ph->filesz) < 0)
       goto bad;
   }
 
-  // Stack utente in cima allo spazio di indirizzamento.
+  // User stack at the top of the address space.
   for (int i = 1; i <= USTACK_PAGES; i++)
     if (uvmmap(pt, USER_TOP - i * PGSIZE, PTE_U | PTE_R | PTE_W) < 0)
       goto bad;
 
-  // Copia gli argomenti sullo stack: prima le stringhe, poi l'array argv.
+  // Copy the arguments onto the stack: first the strings, then the argv array.
   uint64 sp = USER_TOP;
   uint64 ustack[MAXARG + 1];
   int argc;
@@ -78,7 +78,7 @@ int kexec(struct proc *p, const char *path, char **argv)
   if (copyout(pt, sp, ustack, (argc + 1) * sizeof(uint64)) < 0)
     goto bad;
 
-  // Traccia: EXEC pid=.. name=.. args=a,b,c
+  // Trace: EXEC pid=.. name=.. args=a,b,c
   char args[96];
   int n = 0;
   args[0] = 0;
@@ -90,7 +90,7 @@ int kexec(struct proc *p, const char *path, char **argv)
     args[n] = 0;
   }
 
-  // Punto di non ritorno: sostituisci la vecchia memoria.
+  // Point of no return: replace the old memory.
   pagetable_t old = p->pagetable;
   p->pagetable = pt;
   uint64 ksp = p->tf.kernel_sp;
@@ -102,7 +102,7 @@ int kexec(struct proc *p, const char *path, char **argv)
   p->tf.a1 = sp;
   safestrcpy(p->name, path, sizeof(p->name));
   if (p == myproc())
-    kvmuse(pt);       // la vecchia tabella era quella attiva
+    kvmuse(pt);       // the old table was the active one
   if (old)
     uvmfree(old);
   trace("EXEC pid=%d name=%s args=%s", p->pid, p->name, args);

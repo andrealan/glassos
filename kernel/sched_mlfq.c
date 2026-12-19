@@ -1,13 +1,13 @@
-// Multi-Level Feedback Queue (OSTEP cap. 8). Le regole del libro:
-//  1. Se Priorità(A) > Priorità(B), esegue A.
-//  2. Se Priorità(A) = Priorità(B), A e B in round robin con il quanto.
-//  3. Un job nuovo entra nella coda più alta (livello 0).
-//  4. Quando un job ha consumato il suo allotment a un livello (anche
-//     in più riprese, rinunciando alla CPU per l'I/O), scende di un livello.
-//     Con stay=1 si usa la regola originale (4a/4b): chi rinuncia alla CPU
-//     prima della fine dell'allotment lo ricomincia da capo. È aggirabile:
-//     un job che fa I/O spesso resta per sempre in cima (OSTEP fig. 8.4-8.6).
-//  5. Ogni "boost" tick, tutti i job tornano al livello 0.
+// Multi-Level Feedback Queue (OSTEP ch. 8). The book's rules:
+//  1. If Priority(A) > Priority(B), A runs.
+//  2. If Priority(A) = Priority(B), A and B run in round robin with the quantum.
+//  3. A new job enters the highest queue (level 0).
+//  4. Once a job has used up its allotment at a level (even across several
+//     turns, giving up the CPU for I/O), it moves down one level.
+//     With stay=1 the original rule (4a/4b) applies: a job that gives up the
+//     CPU before its allotment ends starts it over. This can be gamed: a job
+//     that does I/O often stays at the top forever (OSTEP fig. 8.4-8.6).
+//  5. Every "boost" ticks, all jobs move back to level 0.
 #include "defs.h"
 #include "proc.h"
 #include "sched.h"
@@ -26,11 +26,11 @@ static void init(void)
 
 static void enqueue(struct proc *p, int why)
 {
-  if (why == ENQ_ARRIVE) {          // regola 3
+  if (why == ENQ_ARRIVE) {          // rule 3
     p->level = 0;
     p->level_used = 0;
   }
-  if (why == ENQ_WAKE && sp.stay)   // regola 4b originale
+  if (why == ENQ_WAKE && sp.stay)   // original rule 4b
     p->level_used = 0;
   if (p->level >= sp.levels)
     p->level = sp.levels - 1;
@@ -39,7 +39,7 @@ static void enqueue(struct proc *p, int why)
 
 static struct proc *pick(void)
 {
-  for (int l = 0; l < sp.levels; l++)   // regola 1
+  for (int l = 0; l < sp.levels; l++)   // rule 1
     if (mq[l].n > 0)
       return q_pop(&mq[l]);
   return 0;
@@ -49,18 +49,18 @@ static int tick(struct proc *cur)
 {
   cur->slice_used++;
   cur->level_used++;
-  // regola 4: allotment esaurito, scendi di livello
+  // rule 4: allotment used up, move down a level
   if (cur->level_used >= sp.quantum * sp.allot && cur->level < sp.levels - 1) {
     cur->level++;
     cur->level_used = 0;
     trace("PRIO pid=%d level=%d", cur->pid, cur->level);
     return 1;
   }
-  // regola 1: è arrivato qualcuno più importante
+  // rule 1: a higher-priority job is waiting
   for (int l = 0; l < cur->level; l++)
     if (mq[l].n > 0)
       return 1;
-  // regola 2: quanto finito e qualcuno allo stesso livello aspetta
+  // rule 2: quantum over and someone at the same level is waiting
   if (cur->slice_used >= sp.quantum) {
     if (mq[cur->level].n > 0)
       return 1;
@@ -69,10 +69,10 @@ static int tick(struct proc *cur)
   return 0;
 }
 
-// regola 5: il boost
+// rule 5: the boost
 static void global_tick(void)
 {
-  // il boost si conta dall'inizio dell'esperimento, come nel simulatore
+  // the boost is counted from the start of the experiment, as in the simulator
   if (sp.boost <= 0 || ticks == batch_t0 || (ticks - batch_t0) % sp.boost != 0)
     return;
   for (int l = 1; l < sp.levels; l++) {

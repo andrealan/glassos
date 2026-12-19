@@ -1,4 +1,4 @@
-// Round robin (OSTEP cap. 7.7): ognuno usa un quanto, poi torna in fondo alla coda.
+// Round robin (OSTEP ch. 7.7): each job uses one quantum, then goes to the back of the queue.
 #include "defs.h"
 #include "proc.h"
 #include "sched.h"
@@ -14,7 +14,7 @@ static int tick(struct proc *cur)
   if (++cur->slice_used >= sp.quantum) {
     if (rq.n > 0)
       return 1;
-    cur->slice_used = 0;   // nessun altro in coda: nuovo quanto
+    cur->slice_used = 0;   // nobody else is waiting: start a new quantum
   }
   return 0;
 }

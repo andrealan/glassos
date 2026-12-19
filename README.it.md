@@ -12,6 +12,9 @@ e stampa il comando del simulatore OSTEP che modella lo stesso esperimento.
 Questo è il **blocco 1** (lezioni 1-3): processi, `fork/exec/wait`, trap,
 timer, context switch e cinque politiche di scheduling intercambiabili a caldo.
 
+> **Nota sulla lingua:** messaggi della shell, script delle demo, commenti del
+> codice e output del Gantt sono in inglese. Questa pagina spiega il sistema in italiano.
+
 - [Requisiti](#requisiti)
 - [Uso](#uso)
 - [Confronto con i simulatori di OSTEP](#confronto-con-i-simulatori-di-ostep)
@@ -71,7 +74,7 @@ completo) e `out/<demo>.html` (il Gantt grafico, da proiettare in aula).
 
 | Demo | Lezione | Cosa mostra |
 |---|---|---|
-| `virtualizzazione.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP cap. 2), `forkdemo` (cap. 5), `ps` |
+| `virtualization.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP cap. 2), `forkdemo` (cap. 5), `ps` |
 | `fifo-sjf.txt` | 3 | Il convoy effect di FIFO e come lo risolve SJF (cap. 7) |
 | `rr.txt` | 3 | Tempo di risposta contro turnaround: SJF, RR con quanto 1 e 5 (cap. 7) |
 | `mlfq.txt` | 3 | Retrocessione, starvation, boost, job che inganna lo scheduler (cap. 8, fig. 8.3-8.6) |

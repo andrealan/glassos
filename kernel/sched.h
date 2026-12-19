@@ -1,36 +1,36 @@
-// Interfaccia delle politiche di scheduling: ogni politica è un "plugin".
+// Scheduling policy interface: each policy is a "plugin".
 #ifndef GLASSOS_SCHED_H
 #define GLASSOS_SCHED_H
 #include "types.h"
 struct proc;
 
-// Perché un processo entra in coda.
+// Why a process is being queued.
 enum enq_reason { ENQ_ARRIVE, ENQ_WAKE, ENQ_PREEMPT, ENQ_YIELD, ENQ_REQUEUE };
 
 struct sched_policy {
   const char *name;
-  void (*init)(void);                          // svuota le code
-  void (*enqueue)(struct proc *p, int why);    // p diventa pronto
-  struct proc *(*pick)(void);                  // sceglie e toglie dalla coda il prossimo
-  int (*tick)(struct proc *cur);               // a ogni tick: 1 = togli la CPU a cur
-  void (*global_tick)(void);                   // opzionale: a ogni tick (es. boost MLFQ)
+  void (*init)(void);                          // empty the queues
+  void (*enqueue)(struct proc *p, int why);    // p becomes ready
+  struct proc *(*pick)(void);                  // choose the next one and remove it from the queue
+  int (*tick)(struct proc *cur);               // on every tick: 1 = take the CPU away from cur
+  void (*global_tick)(void);                   // optional: on every tick (e.g. MLFQ boost)
 };
 
 struct schedparams {
-  int quantum;   // tick per quanto
-  int allot;     // MLFQ: quanti consumabili a un livello prima di scendere
-  int boost;     // MLFQ: periodo del boost in tick (0 = mai)
-  int levels;    // MLFQ: numero di code
+  int quantum;   // ticks per quantum
+  int allot;     // MLFQ: quanta a job may use at a level before moving down
+  int boost;     // MLFQ: boost period in ticks (0 = never)
+  int levels;    // MLFQ: number of queues
   uint64 seed;   // lottery
-  int stay;      // MLFQ: 1 = chi fa I/O conserva l'allotment (regola 4 originale)
+  int stay;      // MLFQ: 1 = a job doing I/O keeps its allotment (original rule 4)
 };
 
-extern uint64 batch_t0;   // tick di inizio dell'ultimo esperimento (BATCH)
+extern uint64 batch_t0;   // start tick of the latest experiment (BATCH)
 
 extern struct sched_policy *policy;
 extern struct schedparams sp;
 
-// Coda FIFO semplice, collegata tramite proc->qnext.
+// Simple FIFO queue, linked through proc->qnext.
 struct pqueue {
   struct proc *head, *tail;
   int n;

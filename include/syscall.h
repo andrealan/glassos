@@ -1,4 +1,4 @@
-// Numeri delle chiamate di sistema: condivisi da kernel e programmi utente.
+// System call numbers, shared by the kernel and user programs.
 #ifndef GLASSOS_SYSCALL_H
 #define GLASSOS_SYSCALL_H
 
@@ -17,22 +17,22 @@
 #define SYS_ps         13
 #define SYS_halt       14
 
-// Chiavi di sysctl(chiave, a, b): le "manopole" del kernel.
-#define SC_POLICY   1   // a = politica (SP_*)
-#define SC_QUANTUM  2   // a = quanto di tempo in tick
-#define SC_ALLOT    3   // a = allotment MLFQ, in quanti
-#define SC_BOOST    4   // a = periodo del boost MLFQ in tick (0 = mai)
-#define SC_SEED     5   // a = seme del generatore casuale (lottery)
-#define SC_LEVELS   6   // a = numero di code MLFQ
-#define SC_TRACE    7   // a = 1 accende la traccia, 0 la spegne
-#define SC_GATE     8   // a = 1 trattiene i nuovi processi, 0 li fa arrivare tutti insieme
-#define SC_HINT     9   // a = pid, b = durata del job (l'"oracolo" di SJF/STCF)
-#define SC_TICKETS 10   // a = pid, b = biglietti della lotteria
-#define SC_SHOW    11   // stampa la configurazione dello scheduler
-#define SC_STAY    13   // a = 1: MLFQ azzera l'allotment dopo l'I/O (la vecchia regola, aggirabile)
-#define SC_BURST   12   // a = tick di CPU che il chiamante sta per usare; restituisce il runtime finale
+// Keys for sysctl(key, a, b): the kernel's "knobs".
+#define SC_POLICY   1   // a = policy (SP_*)
+#define SC_QUANTUM  2   // a = time quantum in ticks
+#define SC_ALLOT    3   // a = MLFQ allotment, in quanta
+#define SC_BOOST    4   // a = MLFQ boost period in ticks (0 = never)
+#define SC_SEED     5   // a = random number generator seed (lottery)
+#define SC_LEVELS   6   // a = number of MLFQ queues
+#define SC_TRACE    7   // a = 1 turns the trace on, 0 turns it off
+#define SC_GATE     8   // a = 1 holds new processes back, 0 lets them all arrive together
+#define SC_HINT     9   // a = pid, b = job length (the SJF/STCF "oracle")
+#define SC_TICKETS 10   // a = pid, b = lottery tickets
+#define SC_SHOW    11   // print the scheduler configuration
+#define SC_STAY    13   // a = 1: MLFQ resets the allotment after I/O (the old, gameable rule)
+#define SC_BURST   12   // a = CPU ticks the caller is about to use; returns the final runtime
 
-// Politiche di scheduling (OSTEP cap. 7, 8, 9)
+// Scheduling policies (OSTEP ch. 7, 8, 9)
 #define SP_FIFO     0
 #define SP_SJF      1
 #define SP_STCF     2

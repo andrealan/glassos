@@ -1,6 +1,6 @@
-# swtch(old, new): il context switch (OSTEP cap. 6).
-# Salva i registri callee-saved in *old e carica quelli di *new.
-# Il "ret" finale torna dove new aveva chiamato swtch.
+# swtch(old, new): the context switch (OSTEP ch. 6).
+# Saves the callee-saved registers into *old and loads those of *new.
+# The final "ret" returns to where new had called swtch.
 .globl swtch
 swtch:
     sd ra, 0(a0)

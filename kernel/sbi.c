@@ -1,4 +1,4 @@
-// Chiamate a OpenSBI, il firmware in modalità M che ci fa da "BIOS".
+// Calls into OpenSBI, the M-mode firmware that acts as our "BIOS".
 #include "defs.h"
 
 static long sbi_call(long eid, long fid, long a0, long a1)
@@ -11,16 +11,16 @@ static long sbi_call(long eid, long fid, long a0, long a1)
   return r_a0;
 }
 
-// Programma il prossimo interrupt del timer (estensione TIME).
+// Program the next timer interrupt (TIME extension).
 void sbi_set_timer(uint64 t)
 {
   sbi_call(0x54494D45, 0, t, 0);
 }
 
-// Spegne la macchina (estensione SRST); QEMU termina.
+// Power the machine off (SRST extension); QEMU exits.
 void sbi_shutdown(void)
 {
   sbi_call(0x53525354, 0, 0, 0);
-  sbi_call(8, 0, 0, 0);   // vecchia interfaccia, per firmware datati
-  panic("shutdown fallito");
+  sbi_call(8, 0, 0, 0);   // legacy interface, for older firmware
+  panic("shutdown failed");
 }

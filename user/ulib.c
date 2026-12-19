@@ -71,8 +71,8 @@ int atoi(const char *s)
   return neg ? -n : n;
 }
 
-// Consuma n tick di CPU. Il kernel sa quando il burst finisce (SC_BURST)
-// e non toglie la CPU proprio in quel tick.
+// Use n ticks of CPU. The kernel knows when the burst ends (SC_BURST)
+// and does not take the CPU away on exactly that tick.
 void burn(long n)
 {
   long target = sysctl(SC_BURST, n, 0);
@@ -91,7 +91,7 @@ int isnumber(const char *s)
   return 1;
 }
 
-// printf accumula in un buffer e fa una sola write: le righe non si mescolano.
+// printf collects output in a buffer and does a single write, so lines do not interleave.
 struct pbuf {
   char buf[256];
   int n;

@@ -1,7 +1,7 @@
-// La shell di GlassOS.
+// The GlassOS shell.
 //
-//   job 30 & job 20 & job 10      lancia tre job che arrivano nello stesso tick
-//   t=300 job 30 & job 30         t=N assegna N biglietti (lottery)
+//   job 30 & job 20 & job 10      start three jobs that arrive in the same tick
+//   t=300 job 30 & job 30         t=N gives N tickets (lottery)
 //   sched mlfq q=2 allot=2 boost=50
 //   trace on | trace off | ps | help | halt
 #include "user.h"
@@ -28,7 +28,7 @@ static int tokenize(char *s, char **tok, int max)
   return n;
 }
 
-// L'"oracolo" di SJF/STCF: la durata dei job è scritta nei loro argomenti.
+// The SJF/STCF "oracle": job lengths are written in their arguments.
 static long oracle_len(int argc, char **argv)
 {
   if (strcmp(argv[0], "job") == 0 && argc >= 2)
@@ -40,19 +40,19 @@ static long oracle_len(int argc, char **argv)
 
 static void help(void)
 {
-  printf("comandi interni:\n"
+  printf("built-in commands:\n"
          "  sched [fifo|sjf|stcf|rr|mlfq|lottery] [q=N] [allot=N] [boost=N] [levels=N] [stay=0|1] [seed=N]\n"
-         "  trace on|off     righe '@ ...' con gli eventi del kernel (per tools/gantt.py)\n"
-         "  ps               tabella dei processi\n"
-         "  echo TESTO       stampa TESTO\n"
-         "  halt             spegne la macchina\n"
-         "programmi:\n"
-         "  job N            usa N tick di CPU (1 tick = 10 ms)\n"
-         "  iojob C I R      R volte: C tick di CPU, poi I tick di I/O\n"
-         "  cpu STR [N]      OSTEP cap. 2: stampa STR ogni secondo, N volte\n"
-         "  forkdemo         OSTEP cap. 5: fork e wait\n"
-         "  A & B & C        lancia A, B e C insieme (arrivano nello stesso tick)\n"
-         "  t=N prog ...     dà N biglietti della lotteria a prog\n");
+         "  trace on|off     '@ ...' lines with kernel events (for tools/gantt.py)\n"
+         "  ps               process table\n"
+         "  echo TEXT        print TEXT\n"
+         "  halt             power the machine off\n"
+         "programs:\n"
+         "  job N            use N ticks of CPU (1 tick = 10 ms)\n"
+         "  iojob C I R      R times: C ticks of CPU, then I ticks of I/O\n"
+         "  cpu STR [N]      OSTEP ch. 2: print STR every second, N times\n"
+         "  forkdemo         OSTEP ch. 5: fork and wait\n"
+         "  A & B & C        start A, B and C together (they arrive in the same tick)\n"
+         "  t=N prog ...     give prog N lottery tickets\n");
 }
 
 static void cmd_sched(int argc, char **argv)
@@ -66,13 +66,13 @@ static void cmd_sched(int argc, char **argv)
     if (strcmp(argv[1], polnames[i]) == 0)
       which = i;
   if (which < 0) {
-    printf("politiche: fifo sjf stcf rr mlfq lottery\n");
+    printf("policies: fifo sjf stcf rr mlfq lottery\n");
     return;
   }
   for (int i = 2; i < argc; i++) {
     char *eq = strchr(argv[i], '=');
     if (!eq) {
-      printf("sched: parametro '%s' non valido\n", argv[i]);
+      printf("sched: invalid parameter '%s'\n", argv[i]);
       return;
     }
     *eq = 0;
@@ -85,7 +85,7 @@ static void cmd_sched(int argc, char **argv)
     else if (strcmp(argv[i], "seed") == 0) key = SC_SEED;
     else if (strcmp(argv[i], "stay") == 0) key = SC_STAY;
     if (!key || sysctl(key, v, 0) < 0) {
-      printf("sched: parametro '%s=%d' non valido\n", argv[i], (int)v);
+      printf("sched: invalid parameter '%s=%d'\n", argv[i], (int)v);
       return;
     }
   }
@@ -105,7 +105,7 @@ static int builtin(int argc, char **argv)
     else if (argc == 2 && strcmp(argv[1], "off") == 0)
       sysctl(SC_TRACE, 0, 0);
     else
-      printf("uso: trace on|off\n");
+      printf("usage: trace on|off\n");
   } else if (strcmp(argv[0], "ps") == 0) {
     ps();
   } else if (strcmp(argv[0], "echo") == 0) {
@@ -129,7 +129,7 @@ static void runline(char *line)
     if (*s == '&') {
       *s = 0;
       if (ncmd == MAXCMD) {
-        printf("sh: al massimo %d comandi insieme\n", MAXCMD);
+        printf("sh: at most %d commands at once\n", MAXCMD);
         return;
       }
       cmds[ncmd++] = s + 1;
@@ -142,7 +142,7 @@ static void runline(char *line)
     char **av = argvs[i];
     int ac = tokenize(cmds[i], av, MAXTOK);
     tickets[i] = 0;
-    if (ac > 0 && strncmp(av[0], "t=", 2) == 0) {   // prefisso t=N
+    if (ac > 0 && strncmp(av[0], "t=", 2) == 0) {   // t=N prefix
       tickets[i] = atoi(av[0] + 2);
       for (int k = 0; k < ac; k++)
         av[k] = av[k + 1];
@@ -150,7 +150,7 @@ static void runline(char *line)
     }
     if (ac == 0) {
       if (ncmd > 1)
-        printf("sh: comando vuoto\n");
+        printf("sh: empty command\n");
       return;
     }
     argcs[i] = ac;
@@ -159,18 +159,18 @@ static void runline(char *line)
   if (ncmd == 1 && builtin(argcs[0], argvs[0]))
     return;
 
-  // Chiudi il cancello: i figli restano fermi finché non sono stati creati tutti.
+  // Close the gate: the children stay put until all of them have been created.
   int pids[MAXCMD], n = 0;
   sysctl(SC_GATE, 1, 0);
   for (int i = 0; i < ncmd; i++) {
     int pid = fork();
     if (pid == 0) {
       exec(argvs[i][0], argvs[i]);
-      printf("sh: %s: programma non trovato\n", argvs[i][0]);
+      printf("sh: %s: program not found\n", argvs[i][0]);
       exit(1);
     }
     if (pid < 0) {
-      printf("sh: fork fallita\n");
+      printf("sh: fork failed\n");
       continue;
     }
     pids[n++] = pid;
@@ -180,7 +180,7 @@ static void runline(char *line)
     if (tickets[i] > 0)
       sysctl(SC_TICKETS, pid, tickets[i]);
   }
-  sysctl(SC_GATE, 0, 0);   // tutti arrivano adesso
+  sysctl(SC_GATE, 0, 0);   // everyone arrives now
 
   for (int left = n; left > 0;) {
     int w = wait(0);
@@ -195,7 +195,7 @@ static void runline(char *line)
 int main(void)
 {
   static char buf[128];
-  printf("\nGlassOS shell: 'help' per l'elenco dei comandi\n");
+  printf("\nGlassOS shell: type 'help' for the list of commands\n");
   for (;;) {
     printf("glass$ ");
     int n = read(0, buf, sizeof(buf) - 1);
@@ -204,7 +204,7 @@ int main(void)
     buf[n] = 0;
     if (buf[n - 1] == '\n')
       buf[n - 1] = 0;
-    if (buf[0] == '#')   // commento (utile negli script delle demo)
+    if (buf[0] == '#')   // comment (useful in demo scripts)
       continue;
     runline(buf);
   }

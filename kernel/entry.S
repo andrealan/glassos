@@ -1,9 +1,9 @@
-# Primo codice eseguito: OpenSBI ci passa il controllo in modalità S
-# con a0 = id della CPU e a1 = device tree.
+# First code to run: OpenSBI hands over control in S-mode
+# with a0 = CPU id and a1 = device tree.
 .section .text.entry
 .globl _entry
 _entry:
-    # azzera la .bss
+    # clear .bss
     la t0, __bss_start
     la t1, __bss_end
 1:  bgeu t0, t1, 2f

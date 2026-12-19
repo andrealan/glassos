@@ -1,7 +1,7 @@
-# GlassOS: make           compila
-#          make qemu      avvia la shell interattiva (esci con Ctrl-A x, o con "halt")
-#          make demo D=demos/fifo-sjf.txt   esegue una demo e disegna il Gantt
-#          make qemu-gdb  avvia QEMU in attesa di gdb sulla porta 1234
+# GlassOS: make           build
+#          make qemu      start the interactive shell (exit with Ctrl-A x, or "halt")
+#          make demo D=demos/fifo-sjf.txt   run a demo and draw the Gantt chart
+#          make qemu-gdb  start QEMU waiting for gdb on port 1234
 
 TOOLPREFIX ?= riscv64-unknown-elf-
 CC      = $(TOOLPREFIX)gcc
@@ -39,7 +39,7 @@ $(B)/%.o: %.S $(HDRS)
 $(B)/user/%: $(B)/user/%.o $(ULIB) user/user.ld
 	$(CC) $(CFLAGS) $(LDFLAGS) -T user/user.ld -o $@ $(ULIB) $<
 
-# I programmi utente vengono incorporati nel kernel (non c'è ancora un file system).
+# User programs are embedded in the kernel (there is no file system yet).
 $(B)/userprogs.S: $(UBIN)
 	@{ echo '.section .rodata'; \
 	  for p in $(UPROGS); do \
@@ -63,7 +63,7 @@ qemu: $(B)/kernel.elf
 	$(QEMU) $(QEMUOPTS)
 
 qemu-gdb: $(B)/kernel.elf
-	@echo "in un altro terminale: gdb-multiarch $(B)/kernel.elf -ex 'target remote :1234'"
+	@echo "in another terminal: gdb-multiarch $(B)/kernel.elf -ex 'target remote :1234'"
 	$(QEMU) $(QEMUOPTS) -S -gdb tcp::1234
 
 demo: $(B)/kernel.elf

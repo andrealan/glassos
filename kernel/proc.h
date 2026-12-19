@@ -1,16 +1,16 @@
-// Il processo (OSTEP cap. 4): stato, registri salvati, memoria, statistiche.
+// The process (OSTEP ch. 4): state, saved registers, memory, statistics.
 #ifndef GLASSOS_PROC_H
 #define GLASSOS_PROC_H
 #include "types.h"
 
-// Registri salvati da swtch() durante il context switch (OSTEP cap. 6).
+// Registers saved by swtch() during a context switch (OSTEP ch. 6).
 struct context {
   uint64 ra, sp;
   uint64 s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11;
 };
 
-// Registri utente salvati da uservec al momento della trap.
-// L'ordine dei campi è usato da kernelvec.S: non cambiarlo.
+// User registers saved by uservec when a trap happens.
+// kernelvec.S depends on the field order: do not change it.
 struct trapframe {
   uint64 ra, sp, gp, tp, t0, t1, t2, s0, s1;          // 0..64
   uint64 a0, a1, a2, a3, a4, a5, a6, a7;              // 72..128
@@ -20,8 +20,8 @@ struct trapframe {
   uint64 kernel_sp;                                   // 256
 };
 
-// HELD: creato con fork() ma trattenuto dal "cancello" della shell,
-// così tutti i job di un comando arrivano nello stesso tick.
+// HELD: created by fork() but held back by the shell's "gate",
+// so that all the jobs of one command arrive in the same tick.
 enum procstate { UNUSED, USED, HELD, RUNNABLE, RUNNING, SLEEPING, ZOMBIE };
 
 struct proc {
@@ -29,31 +29,31 @@ struct proc {
   int pid;
   char name[16];
   struct proc *parent;
-  void *chan;               // su cosa dorme (SLEEPING)
-  uint64 wake_at;           // tick di risveglio per sleep()
-  int xstate;               // codice di uscita
+  void *chan;               // what it is sleeping on (SLEEPING)
+  uint64 wake_at;           // wake-up tick for sleep()
+  int xstate;               // exit status
 
   pagetable_t pagetable;
   uint64 kstack_top;
   struct trapframe tf;
   struct context ctx;
 
-  // Statistiche (in tick) per tempo di risposta e turnaround (OSTEP cap. 7)
+  // Statistics (in ticks) for response time and turnaround (OSTEP ch. 7)
   uint64 t_arrive, t_first, t_end, runtime;
-  uint64 burst_end;         // runtime a cui finisce il burst di CPU dichiarato
+  uint64 burst_end;         // runtime at which the declared CPU burst ends
   int ran;
 
-  // Campi usati dalle politiche di scheduling
-  struct proc *qnext;       // collegamento nella coda della politica
-  int slice_used;           // tick usati del quanto corrente
-  int level, level_used;    // MLFQ: coda e tempo consumato a quel livello
+  // Fields used by the scheduling policies
+  struct proc *qnext;       // link in the policy's queue
+  int slice_used;           // ticks used of the current quantum
+  int level, level_used;    // MLFQ: queue and time used at that level
   int tickets;              // lottery
-  long hint;                // SJF/STCF: durata dichiarata
+  long hint;                // SJF/STCF: declared length
 };
 
 struct cpu {
-  struct proc *proc;        // processo in esecuzione (0 = scheduler)
-  struct context ctx;       // contesto del ciclo dello scheduler
+  struct proc *proc;        // running process (0 = scheduler)
+  struct context ctx;       // context of the scheduler loop
 };
 
 extern struct proc procs[NPROC];

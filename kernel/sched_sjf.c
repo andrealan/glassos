@@ -1,6 +1,6 @@
-// SJF e STCF (OSTEP cap. 7.4-7.5): esegue il job più corto (o con meno
-// lavoro rimanente). Servono le durate dei job: le dichiara la shell
-// con sysctl(SC_HINT), il nostro "oracolo".
+// SJF and STCF (OSTEP ch. 7.4-7.5): run the shortest job (or the one with
+// the least work left). Job lengths are required: the shell declares them
+// with sysctl(SC_HINT), our "oracle".
 #include "defs.h"
 #include "proc.h"
 #include "sched.h"
@@ -10,7 +10,7 @@ static struct pqueue rq;
 static long remaining(struct proc *p)
 {
   if (p->hint <= 0)
-    return 1L << 40;   // durata sconosciuta: in fondo
+    return 1L << 40;   // unknown length: goes last
   return p->hint - (long)p->runtime;
 }
 
@@ -22,7 +22,7 @@ static struct proc *pick(void)
   struct proc *best = 0;
   for (struct proc *p = rq.head; p; p = p->qnext)
     if (!best || remaining(p) < remaining(best))
-      best = p;   // a parità vince il primo in coda
+      best = p;   // ties go to the first in the queue
   if (best)
     q_remove(&rq, best);
   return best;
@@ -30,7 +30,7 @@ static struct proc *pick(void)
 
 static int sjf_tick(struct proc *cur) { (void)cur; return 0; }
 
-// STCF: se in coda c'è un job con meno lavoro rimanente, prende la CPU.
+// STCF: if a queued job has less work left, it takes the CPU.
 static int stcf_tick(struct proc *cur)
 {
   for (struct proc *p = rq.head; p; p = p->qnext)

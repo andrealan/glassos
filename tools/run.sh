@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Esegue GlassOS con i comandi di un file di demo e disegna il Gantt.
+# Runs GlassOS with the commands of a demo file and draws the Gantt chart.
 #   tools/run.sh demos/fifo-sjf.txt
-# Produce out/<nome>.log (tutto l'output) e out/<nome>.html.
+# Produces out/<name>.log (the full output) and out/<name>.html.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ $# -ne 1 ] || [ ! -f "$1" ]; then
-  echo "uso: tools/run.sh demos/<demo>.txt" >&2
+  echo "usage: tools/run.sh demos/<demo>.txt" >&2
   exit 1
 fi
 
@@ -15,13 +15,13 @@ name=$(basename "$1" .txt)
 mkdir -p out
 log="out/$name.log"
 
-# La riga vuota iniziale assorbe il primo carattere, che il firmware può
-# consumare durante il boot. "halt" alla fine spegne QEMU.
+# The initial blank line absorbs the first character, which the firmware may
+# swallow during boot. "halt" at the end powers QEMU off.
 { echo; cat "$1"; echo; echo halt; } |
   timeout 300 "${QEMU:-qemu-system-riscv64}" -machine virt -bios default -m 128M -smp 1 \
     -nographic -kernel build/kernel.elf | tr -d '\r' > "$log" || true
 
-# Mostra l'output senza le righe di traccia
+# Show the output without the trace lines
 grep -av '^@ ' "$log" | sed -n '/^GlassOS/,$p'
 echo
 if grep -aq '^@ ' "$log"; then

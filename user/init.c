@@ -1,4 +1,4 @@
-// Il primo processo: avvia la shell e adotta gli orfani.
+// The first process: starts the shell and adopts orphans.
 #include "user.h"
 
 int main(void)
@@ -7,12 +7,12 @@ int main(void)
   for (;;) {
     int pid = fork();
     if (pid < 0) {
-      printf("init: fork fallita\n");
+      printf("init: fork failed\n");
       exit(1);
     }
     if (pid == 0) {
       exec("sh", argv);
-      printf("init: exec sh fallita\n");
+      printf("init: exec sh failed\n");
       exit(1);
     }
     for (;;) {
@@ -20,6 +20,6 @@ int main(void)
       if (w == pid || w < 0)
         break;
     }
-    printf("init: la shell è terminata, la riavvio\n");
+    printf("init: the shell exited, restarting it\n");
   }
 }

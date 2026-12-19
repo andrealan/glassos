@@ -1,11 +1,11 @@
-# Punti di ingresso delle trap (OSTEP cap. 6, "limited direct execution").
+# Trap entry points (OSTEP ch. 6, "limited direct execution").
 #
-# kernelvec: trap mentre siamo già nel kernel (solo il timer, nel ciclo idle).
-# uservec:   trap dal programma utente (chiamata di sistema, timer, eccezione).
-# userret:   ritorno al programma utente.
+# kernelvec: trap while already in the kernel (only the timer, in the idle loop).
+# uservec:   trap from a user program (system call, timer, exception).
+# userret:   return to the user program.
 #
-# Il kernel è mappato (senza bit U) in ogni tabella delle pagine,
-# quindi non serve cambiare satp entrando o uscendo dal kernel.
+# The kernel is mapped (without the U bit) into every page table,
+# so satp does not need to change when entering or leaving the kernel.
 
 .globl kernelvec
 .align 4
@@ -51,11 +51,11 @@ kernelvec:
     addi sp, sp, 256
     sret
 
-# In modalità utente sscratch contiene l'indirizzo del trapframe del processo.
+# In user mode, sscratch holds the address of the process's trapframe.
 .globl uservec
 .align 4
 uservec:
-    csrrw a0, sscratch, a0      # a0 = trapframe, sscratch = a0 dell'utente
+    csrrw a0, sscratch, a0      # a0 = trapframe, sscratch = user's a0
     sd ra, 0(a0)
     sd sp, 8(a0)
     sd gp, 16(a0)
@@ -87,11 +87,11 @@ uservec:
     sd t5, 232(a0)
     sd t6, 240(a0)
     csrr t0, sscratch
-    sd t0, 72(a0)               # a0 originale dell'utente
-    ld sp, 256(a0)              # passa allo stack del kernel del processo
-    call usertrap               # non ritorna: finisce in userret
+    sd t0, 72(a0)               # user's original a0
+    ld sp, 256(a0)              # switch to the process's kernel stack
+    call usertrap               # does not return: ends up in userret
 
-# userret(trapframe): ricarica i registri utente e torna in modalità U.
+# userret(trapframe): reload the user registers and return to U-mode.
 .globl userret
 userret:
     ld ra, 0(a0)

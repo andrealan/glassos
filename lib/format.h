@@ -1,4 +1,4 @@
-// Formattatore stile printf, compilato sia nel kernel sia nella libreria utente.
+// printf-style formatter, compiled into both the kernel and the user library.
 #ifndef GLASSOS_FORMAT_H
 #define GLASSOS_FORMAT_H
 #include <stdarg.h>

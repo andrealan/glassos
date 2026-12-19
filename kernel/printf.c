@@ -18,8 +18,8 @@ void kprintf(const char *fmt, ...)
   va_end(ap);
 }
 
-// Una riga di traccia: "@ t=<tick> cpu=<n> EVENTO chiave=valore ..."
-// È pensata per essere letta da tools/gantt.py.
+// One trace line: "@ t=<tick> cpu=<n> EVENT key=value ..."
+// Meant to be read by tools/gantt.py.
 void trace(const char *fmt, ...)
 {
   if (!trace_enabled)

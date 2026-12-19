@@ -1,4 +1,4 @@
-// FIFO (OSTEP cap. 7.3): chi arriva prima viene servito, senza mai interromperlo.
+// FIFO (OSTEP ch. 7.3): first come, first served, never interrupted.
 #include "defs.h"
 #include "proc.h"
 #include "sched.h"

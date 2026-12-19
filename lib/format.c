@@ -1,4 +1,4 @@
-// Supporta: %d %u %x %p %s %c %%, modificatore l, larghezza, '-' e '0'.
+// Supports: %d %u %x %p %s %c %%, the l modifier, width, '-' and '0'.
 #include "format.h"
 
 static void pad(putc_fn out, void *arg, int n, int c)

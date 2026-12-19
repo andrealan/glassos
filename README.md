@@ -13,10 +13,6 @@ This is **block 1** (lectures 1-3): processes, `fork/exec/wait`, traps,
 the timer, context switches and five scheduling policies that can be swapped
 while the system is running.
 
-> **Language note:** the OS was written for an Italian course, so the shell
-> messages, the demo scripts, the code comments and the Gantt output are in
-> Italian. Commands and program names are the same in both languages.
-
 - [Requirements](#requirements)
 - [Usage](#usage)
 - [Comparison with the OSTEP simulators](#comparison-with-the-ostep-simulators)
@@ -76,7 +72,7 @@ project in class).
 
 | Demo | Lecture | What it shows |
 |---|---|---|
-| `virtualizzazione.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP ch. 2), `forkdemo` (ch. 5), `ps` |
+| `virtualization.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP ch. 2), `forkdemo` (ch. 5), `ps` |
 | `fifo-sjf.txt` | 3 | The FIFO convoy effect and how SJF fixes it (ch. 7) |
 | `rr.txt` | 3 | Response time versus turnaround: SJF, RR with quantum 1 and 5 (ch. 7) |
 | `mlfq.txt` | 3 | Demotion, starvation, boost, a job that games the scheduler (ch. 8, fig. 8.3-8.6) |

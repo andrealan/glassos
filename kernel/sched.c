@@ -1,4 +1,4 @@
-// Infrastruttura comune delle politiche di scheduling e le "manopole" (sysctl).
+// Shared infrastructure for the scheduling policies, and the "knobs" (sysctl).
 #include "defs.h"
 #include "proc.h"
 #include "sched.h"
@@ -76,12 +76,12 @@ void sched_init(void)
   policy->init();
 }
 
-// Cambia politica a caldo: le code vengono ricostruite con i processi pronti.
+// Switch policy on the fly: the queues are rebuilt from the ready processes.
 static void sched_set(int which)
 {
   policy = policies[which];
   policy->init();
-  for (int pid = 0;;) {   // reinserisci in ordine di pid
+  for (int pid = 0;;) {   // re-queue in pid order
     struct proc *best = 0;
     for (struct proc *p = procs; p < &procs[NPROC]; p++)
       if (p->state == RUNNABLE && p->pid > pid && (!best || p->pid < best->pid))
@@ -150,11 +150,11 @@ long sched_ctl(int key, long a, long b)
     p->burst_end = p->runtime + (a > 0 ? a : 0);
     return p->burst_end;
   case SC_SHOW:
-    kprintf("politica: %s  quanto=%d", policy->name, sp.quantum);
+    kprintf("policy: %s  quantum=%d", policy->name, sp.quantum);
     if (policy == &mlfq_policy)
-      kprintf("  livelli=%d allot=%d boost=%d stay=%d", sp.levels, sp.allot, sp.boost, sp.stay);
+      kprintf("  levels=%d allot=%d boost=%d stay=%d", sp.levels, sp.allot, sp.boost, sp.stay);
     if (policy == &lottery_policy)
-      kprintf("  seme=%lu", sp.seed);
+      kprintf("  seed=%lu", sp.seed);
     kprintf("  (1 tick = %d ms)\n", 1000 / TICK_HZ);
     return 0;
   }

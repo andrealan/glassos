@@ -1,5 +1,5 @@
-// Lottery scheduling (OSTEP cap. 9): a ogni quanto si estrae un biglietto;
-// vince il processo che lo possiede. Più biglietti = più CPU, in media.
+// Lottery scheduling (OSTEP ch. 9): every quantum a ticket is drawn;
+// the process holding it wins. More tickets = more CPU, on average.
 #include "defs.h"
 #include "proc.h"
 #include "sched.h"

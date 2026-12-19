@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Trasforma la traccia di GlassOS in un diagramma di Gantt e nelle metriche di OSTEP.
+"""Turn a GlassOS trace into a Gantt chart and the OSTEP metrics.
 
-Uso:
-    python3 tools/gantt.py out/demo.log                 # Gantt ASCII + metriche
-    python3 tools/gantt.py out/demo.log --html out.html # anche una pagina HTML
-    python3 tools/gantt.py out/demo.log --all           # mostra anche init e sh
+Usage:
+    python3 tools/gantt.py out/demo.log                 # ASCII Gantt + metrics
+    python3 tools/gantt.py out/demo.log --html out.html # also an HTML page
+    python3 tools/gantt.py out/demo.log --all           # also show init and sh
 
-La traccia è fatta di righe "@ t=<tick> cpu=<n> EVENTO chiave=valore ...".
-Ogni comando della shell con dei job ("job 30 & job 20") produce un evento
-BATCH: ogni batch diventa un diagramma separato.
+The trace is made of lines "@ t=<tick> cpu=<n> EVENT key=value ...".
+Every shell command that starts jobs ("job 30 & job 20") produces a BATCH
+event: each batch becomes a separate chart.
 """
 import argparse
 import html
@@ -37,7 +37,7 @@ class Job:
         self.since = t
         self.level = 0
         self.tickets = 100
-        self.intervals = []   # (inizio, fine, stato, livello)
+        self.intervals = []   # (start, end, state, level)
 
     def change(self, t, state):
         if self.state is not None:
@@ -88,7 +88,7 @@ def parse(lines):
             cur = Batch(t, policy)
             batches.append(cur)
         elif ev == "ARRIVE" and cur is not None and (job is None):
-            # arrivano nel batch solo i processi creati dalla shell in quel comando
+            # only the processes the shell created for that command belong to the batch
             if all(j.end is None or j.pid != pid for j in cur.jobs.values()):
                 if t == cur.t0:
                     cur.jobs[pid] = Job(pid, t)
@@ -110,7 +110,7 @@ def parse(lines):
         elif ev == "BLOCK":
             job.change(t, BLOCKED)
         elif ev == "PRIO":
-            pass   # il nuovo livello si vede alla prossima RUN
+            pass   # the new level shows up at the next RUN
         elif ev == "EXIT":
             job.change(t, None)
             job.end = t
@@ -120,7 +120,7 @@ def parse(lines):
 
 
 def column_char(job, c0, c1, mlfq):
-    """Che cosa ha fatto il job nei tick [c0, c1)? Esecuzione > pronto > bloccato."""
+    """What did the job do in ticks [c0, c1)? Running > ready > blocked."""
     best, level = None, 0
     rank = {RUN: 3, READY: 2, BLOCKED: 1}
     for a, b, s, lvl in job.intervals:
@@ -145,7 +145,7 @@ def policy_desc(p):
 
 
 def ostep_command(batch, jobs):
-    """La riga di comando del simulatore OSTEP che modella lo stesso esperimento."""
+    """The OSTEP simulator command line that models the same experiment."""
     p = batch.policy
     name = p.get("name")
     simple = all(j.name == "job" and len(j.args) >= 1 for j in jobs)
@@ -155,7 +155,7 @@ def ostep_command(batch, jobs):
         cmd = f"./scheduler.py -p {pol} -l {lens}"
         if name == "rr":
             cmd += f" -q {p.get('q')}"
-        note = "  (scheduler.py non ha STCF: con arrivi tutti a t=0 coincide con SJF)" if name == "stcf" else ""
+        note = "  (scheduler.py has no STCF: with every job arriving at t=0 it is the same as SJF)" if name == "stcf" else ""
         return cmd + " -c" + note
     if name == "mlfq":
         specs, ios = [], set()
@@ -178,7 +178,7 @@ def ostep_command(batch, jobs):
     if name == "lottery" and simple:
         jl = ",".join(f"{j.args[0]}:{j.tickets}" for j in jobs)
         return (f"./lottery.py -l {jl} -q {p.get('q')} -s {p.get('seed')} -c"
-                "  (il generatore casuale è diverso: confronta l'andamento, non i singoli tick)")
+                "  (the random number generator differs: compare the trend, not individual ticks)")
     return None
 
 
@@ -193,32 +193,32 @@ def render_ascii(batch, show_all, width):
     mlfq = batch.policy.get("name") == "mlfq"
     labelw = max(len(f"pid {j.pid} {j.label}") for j in jobs)
 
-    out = [f"Politica: {policy_desc(batch.policy)}   (t=0 è il tick {t0}; "
-           f"1 colonna = {scale} tick = {scale * 10} ms)"]
+    out = [f"Policy: {policy_desc(batch.policy)}   (t=0 is tick {t0}; "
+           f"1 column = {scale} tick(s) = {scale * 10} ms)"]
     ruler = "".join(str((c * scale) // 10 % 10) if (c * scale) % 10 == 0 else " " for c in range(ncols))
-    out.append(" " * (labelw + 2) + ruler + "   (decine di tick)")
+    out.append(" " * (labelw + 2) + ruler + "   (tens of ticks)")
     for j in jobs:
         row = "".join(column_char(j, t0 + c * scale, t0 + (c + 1) * scale, mlfq) for c in range(ncols))
         out.append(f"{f'pid {j.pid} {j.label}':<{labelw}} |{row}|")
-    run_sym = "0/1/2 = in esecuzione al livello indicato" if mlfq else "# in esecuzione"
-    out.append(f"legenda: {run_sym}, . pronto, w bloccato (I/O), spazio = non presente")
+    run_sym = "0/1/2 = running at that level" if mlfq else "# running"
+    out.append(f"legend: {run_sym}, . ready, w blocked (I/O), blank = not present")
     if batch.boosts:
-        out.append(f"boost ai tick: {', '.join(str(b - t0) for b in batch.boosts if t0 <= b <= t1)}")
+        out.append(f"boost at ticks: {', '.join(str(b - t0) for b in batch.boosts if t0 <= b <= t1)}")
     if batch.lotteries:
-        out.append(f"estrazioni della lotteria: {batch.lotteries}; biglietti: "
+        out.append(f"lottery draws: {batch.lotteries}; tickets: "
                    + ", ".join(f"pid {j.pid} = {j.tickets}" for j in jobs))
         ends = sorted(j.end for j in jobs if j.end is not None)
         if len(ends) == 2 and ends[1] > t0:
-            out.append(f"unfairness U = fine del primo / fine del secondo = "
+            out.append(f"unfairness U = end of first / end of second = "
                        f"{ends[0] - t0}/{ends[1] - t0} = {(ends[0] - t0) / (ends[1] - t0):.2f}"
-                       "  (OSTEP cap. 9.4: 1 = perfettamente equo)")
+                       "  (OSTEP ch. 9.4: 1 = perfectly fair)")
 
     out.append("")
-    out.append(f"{'':<{labelw}}  arrivo  1a esec.  fine  CPU  risposta  turnaround  attesa")
+    out.append(f"{'':<{labelw}}  arrive   1st run   end  CPU  response  turnaround    wait")
     resp, turn, wait = [], [], []
     for j in jobs:
         if j.end is None:
-            out.append(f"{f'pid {j.pid} {j.label}':<{labelw}}  (non terminato)")
+            out.append(f"{f'pid {j.pid} {j.label}':<{labelw}}  (not finished)")
             continue
         r = (j.first if j.first is not None else j.end) - j.arrive
         ta = j.end - j.arrive
@@ -228,12 +228,12 @@ def render_ascii(batch, show_all, width):
                    f"  {j.end - t0:>4}  {j.total(RUN):>3}  {r:>8}  {ta:>10}  {w:>6}")
     if resp:
         n = len(resp)
-        out.append(f"{'media':<{labelw}}  {'':>6}  {'':>8}  {'':>4}  {'':>3}  {sum(resp) / n:>8.2f}"
+        out.append(f"{'average':<{labelw}}  {'':>6}  {'':>8}  {'':>4}  {'':>3}  {sum(resp) / n:>8.2f}"
                    f"  {sum(turn) / n:>10.2f}  {sum(wait) / n:>6.2f}")
     cmd = ostep_command(batch, jobs)
     if cmd:
         out.append("")
-        out.append("Stesso esperimento nel simulatore di OSTEP (ostep-homework, cpu-sched*):")
+        out.append("Same experiment in the OSTEP simulator (ostep-homework, cpu-sched*):")
         out.append("  " + cmd)
     return "\n".join(out)
 
@@ -243,14 +243,14 @@ LEVEL_COLORS = ["#2b6cb0", "#38a169", "#d69e2e", "#c53030", "#805ad5", "#319795"
 
 
 def render_html(batches, show_all):
-    parts = ["<!DOCTYPE html><html lang='it'><head><meta charset='utf-8'>",
-             "<title>GlassOS: traccia dello scheduler</title>",
+    parts = ["<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>",
+             "<title>GlassOS: scheduler trace</title>",
              "<style>body{font-family:system-ui,sans-serif;margin:2rem;color:#1a202c}"
              "h2{font-size:1.1rem;margin-top:2rem}table{border-collapse:collapse;font-size:.9rem}"
              "td,th{padding:.2rem .6rem;text-align:right;border-bottom:1px solid #e2e8f0}"
              "th:first-child,td:first-child{text-align:left}code{background:#edf2f7;padding:.1rem .3rem}"
              ".leg span{display:inline-block;width:.9rem;height:.9rem;margin:0 .3rem 0 1rem;vertical-align:middle}"
-             "</style></head><body><h1>GlassOS: traccia dello scheduler</h1>"]
+             "</style></head><body><h1>GlassOS: scheduler trace</h1>"]
     for i, b in enumerate(batches, 1):
         jobs = sorted(b.visible(show_all), key=lambda j: j.pid)
         if not jobs:
@@ -261,7 +261,7 @@ def render_html(batches, show_all):
         rowh, labelw = 26, 170
         w = labelw + (t1 - t0) * px + 20
         h = rowh * len(jobs) + 30
-        parts.append(f"<h2>Esperimento {i}: {html.escape(policy_desc(b.policy))}</h2>")
+        parts.append(f"<h2>Experiment {i}: {html.escape(policy_desc(b.policy))}</h2>")
         svg = [f"<svg width='{w}' height='{h}' font-size='12'>"]
         for k, j in enumerate(jobs):
             y = k * rowh + 4
@@ -269,7 +269,7 @@ def render_html(batches, show_all):
             for a, bb, s, lvl in j.intervals:
                 width = max(1, (bb - a) * px)
                 color = LEVEL_COLORS[lvl % len(LEVEL_COLORS)] if (mlfq and s == RUN) else COLORS[s]
-                tip = f"{s} da {a - t0} a {bb - t0}" + (f", livello {lvl}" if mlfq and s == RUN else "")
+                tip = f"{s} from {a - t0} to {bb - t0}" + (f", level {lvl}" if mlfq and s == RUN else "")
                 svg.append(f"<rect x='{labelw + (a - t0) * px}' y='{y}' width='{width}' height='{rowh - 8}' "
                            f"fill='{color}'><title>{tip}</title></rect>")
         step = 10 if (t1 - t0) <= 200 else 50
@@ -281,15 +281,15 @@ def render_html(batches, show_all):
         parts.append("".join(svg))
         leg = "<p class='leg'>"
         if mlfq:
-            leg += "".join(f"<span style='background:{LEVEL_COLORS[l]}'></span>livello {l}"
+            leg += "".join(f"<span style='background:{LEVEL_COLORS[l]}'></span>level {l}"
                            for l in range(int(b.policy.get("levels", 3))))
         else:
-            leg += f"<span style='background:{COLORS[RUN]}'></span>in esecuzione"
-        leg += (f"<span style='background:{COLORS[READY]}'></span>pronto"
-                f"<span style='background:{COLORS[BLOCKED]}'></span>bloccato (I/O)</p>")
+            leg += f"<span style='background:{COLORS[RUN]}'></span>running"
+        leg += (f"<span style='background:{COLORS[READY]}'></span>ready"
+                f"<span style='background:{COLORS[BLOCKED]}'></span>blocked (I/O)</p>")
         parts.append(leg)
-        parts.append("<table><tr><th>job</th><th>arrivo</th><th>1a esec.</th><th>fine</th>"
-                     "<th>CPU</th><th>risposta</th><th>turnaround</th><th>attesa</th></tr>")
+        parts.append("<table><tr><th>job</th><th>arrival</th><th>first run</th><th>end</th>"
+                     "<th>CPU</th><th>response</th><th>turnaround</th><th>wait</th></tr>")
         for j in jobs:
             if j.end is None:
                 continue
@@ -300,31 +300,31 @@ def render_html(batches, show_all):
         parts.append("</table>")
         cmd = ostep_command(b, jobs)
         if cmd:
-            parts.append(f"<p>Nel simulatore di OSTEP: <code>{html.escape(cmd)}</code></p>")
-    parts.append("<p>Tempi in tick (1 tick = 10 ms).</p></body></html>")
+            parts.append(f"<p>In the OSTEP simulator: <code>{html.escape(cmd)}</code></p>")
+    parts.append("<p>Times in ticks (1 tick = 10 ms).</p></body></html>")
     return "\n".join(parts)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("log", nargs="?", help="file con l'output di GlassOS (default: stdin)")
-    ap.add_argument("--all", action="store_true", help="mostra anche init e la shell")
-    ap.add_argument("--width", type=int, default=100, help="colonne massime del Gantt")
-    ap.add_argument("--html", help="scrivi anche una pagina HTML")
+    ap.add_argument("log", nargs="?", help="file with the GlassOS output (default: stdin)")
+    ap.add_argument("--all", action="store_true", help="also show init and the shell")
+    ap.add_argument("--width", type=int, default=100, help="maximum width of the Gantt chart in columns")
+    ap.add_argument("--html", help="also write an HTML page")
     args = ap.parse_args()
 
     with (open(args.log, encoding="utf-8", errors="replace") if args.log else sys.stdin) as f:
         batches = parse(f)
     if not batches:
-        print("Nessun esperimento nella traccia: hai dato 'trace on' prima di lanciare i job?")
+        print("No experiments in the trace: did you run 'trace on' before starting the jobs?")
         return 1
     blocks = [render_ascii(b, args.all, args.width) for b in batches]
     sep = "\n\n" + "-" * 72 + "\n\n"
-    print(sep.join(f"== Esperimento {i} ==\n{blk}" for i, blk in enumerate(blocks, 1) if blk))
+    print(sep.join(f"== Experiment {i} ==\n{blk}" for i, blk in enumerate(blocks, 1) if blk))
     if args.html:
         with open(args.html, "w", encoding="utf-8") as f:
             f.write(render_html(batches, args.all))
-        print(f"\nHTML scritto in {args.html}")
+        print(f"\nHTML written to {args.html}")
     return 0
 
 

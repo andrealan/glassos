@@ -1,4 +1,4 @@
-// Gestione delle trap: chiamate di sistema, timer, eccezioni (OSTEP cap. 6).
+// Trap handling: system calls, timer, exceptions (OSTEP ch. 6).
 #include "defs.h"
 #include "riscv.h"
 #include "proc.h"
@@ -34,11 +34,11 @@ static const char *excname(uint64 scause)
   case 12: return "instruction page fault";
   case 13: return "load page fault";
   case 15: return "store page fault";
-  default: return "eccezione";
+  default: return "exception";
   }
 }
 
-// Interrupt del timer: il kernel riprende il controllo della CPU.
+// Timer interrupt: the kernel takes back control of the CPU.
 static void clockintr(void)
 {
   sbi_set_timer(r_time() + TIMEBASE / TICK_HZ);
@@ -49,7 +49,7 @@ static void clockintr(void)
     policy->global_tick();
 }
 
-// Trap arrivata dal programma utente.
+// Trap coming from a user program.
 void usertrap(void)
 {
   w_stvec((uint64)kernelvec);
@@ -58,15 +58,15 @@ void usertrap(void)
   uint64 scause = r_scause();
 
   if (scause == SCAUSE_ECALL_U) {
-    p->tf.epc += 4;   // al ritorno, salta l'istruzione ecall
+    p->tf.epc += 4;   // on return, skip the ecall instruction
     syscall();
   } else if (scause == SCAUSE_TIMER) {
     clockintr();
     p->runtime++;
-    int preempt = policy->tick(p);   // la politica decide se togliere la CPU
-    // Il processo ha appena finito il burst di CPU che aveva dichiarato:
-    // nei prossimi microsecondi farà exit o I/O. Non lo interrompiamo,
-    // così la fine del job coincide con il tick, come nei simulatori di OSTEP.
+    int preempt = policy->tick(p);   // the policy decides whether to take the CPU away
+    // The process has just finished the CPU burst it declared: within
+    // microseconds it will exit or do I/O. We do not interrupt it, so the
+    // end of the job falls on the tick, as in the OSTEP simulators.
     if (p->burst_end && p->runtime >= p->burst_end) {
       p->burst_end = 0;
       preempt = 0;
@@ -74,14 +74,14 @@ void usertrap(void)
     if (preempt)
       yield(ENQ_PREEMPT);
   } else {
-    kprintf("[kernel] pid %d (%s): %s, sepc=%p stval=%p: processo terminato\n",
+    kprintf("[kernel] pid %d (%s): %s, sepc=%p stval=%p: process killed\n",
             p->pid, p->name, excname(scause), r_sepc(), r_stval());
     kexit(-1);
   }
   usertrapret();
 }
 
-// Ritorno al programma utente.
+// Return to the user program.
 void usertrapret(void)
 {
   struct proc *p = myproc();
@@ -89,14 +89,14 @@ void usertrapret(void)
   w_stvec((uint64)uservec);
   w_sscratch((uint64)&p->tf);
   uint64 x = r_sstatus();
-  x &= ~SSTATUS_SPP;   // sret torna in modalità utente
-  x |= SSTATUS_SPIE;   // con gli interrupt abilitati
+  x &= ~SSTATUS_SPP;   // sret returns to user mode
+  x |= SSTATUS_SPIE;   // with interrupts enabled
   w_sstatus(x);
   w_sepc(p->tf.epc);
   userret(&p->tf);
 }
 
-// Trap arrivata mentre eravamo nel kernel (solo nel ciclo idle dello scheduler).
+// Trap taken while in the kernel (only in the scheduler's idle loop).
 void kerneltrap(void)
 {
   uint64 sepc = r_sepc();
@@ -107,7 +107,7 @@ void kerneltrap(void)
   } else {
     kprintf("kerneltrap: %s scause=%p sepc=%p stval=%p\n", excname(scause),
             scause, sepc, r_stval());
-    panic("trap inattesa nel kernel");
+    panic("unexpected trap in the kernel");
   }
   w_sepc(sepc);
   w_sstatus(sstatus);

@@ -2,7 +2,7 @@
 #define GLASSOS_USER_H
 #include "../include/syscall.h"
 
-// chiamate di sistema
+// system calls
 void exit(int status) __attribute__((noreturn));
 int fork(void);
 int wait(int *status);
@@ -13,12 +13,12 @@ int read(int fd, void *buf, int n);
 int sleep(int ticks);
 long uptime(void);
 int yield(void);
-long getruntime(void);   // tick di CPU usati da questo processo
+long getruntime(void);   // CPU ticks used by this process
 long sysctl(int key, long a, long b);
 int ps(void);
 void halt(void) __attribute__((noreturn));
 
-// libreria (ulib.c)
+// library (ulib.c)
 int strlen(const char *s);
 int strcmp(const char *a, const char *b);
 int strncmp(const char *a, const char *b, int n);
@@ -28,6 +28,6 @@ void *memcpy(void *dst, const void *src, unsigned long n);
 void *memmove(void *dst, const void *src, unsigned long n);
 int atoi(const char *s);
 int isnumber(const char *s);
-void burn(long ticks);   // usa ticks tick di CPU
+void burn(long ticks);   // use ticks CPU ticks
 void printf(const char *fmt, ...);
 #endif

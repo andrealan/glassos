@@ -1,12 +1,12 @@
-// Le chiamate di sistema: il programma esegue "ecall" con il numero in a7
-// e gli argomenti in a0..a5; il risultato torna in a0.
+// System calls: the program executes "ecall" with the number in a7
+// and the arguments in a0..a5; the result comes back in a0.
 #include "defs.h"
 #include "riscv.h"
 #include "proc.h"
 #include "sched.h"
 #include "../include/syscall.h"
 
-// Buffer statici: con una CPU sola e il kernel non interrompibile sono sicuri.
+// Static buffers: safe with a single CPU and a non-interruptible kernel.
 static char pathbuf[32];
 static char argbuf[MAXARG][64];
 static char *kargv[MAXARG + 1];
@@ -79,10 +79,10 @@ void syscall(void)
   case SYS_sysctl:     r = sched_ctl(tf->a0, tf->a1, tf->a2); break;
   case SYS_ps:         procdump(); r = 0; break;
   case SYS_halt:
-    kprintf("GlassOS: spegnimento (tick=%lu)\n", ticks);
+    kprintf("GlassOS: shutting down (tick=%lu)\n", ticks);
     sbi_shutdown();
   default:
-    kprintf("pid %d: chiamata di sistema sconosciuta %lu\n", p->pid, tf->a7);
+    kprintf("pid %d: unknown system call %lu\n", p->pid, tf->a7);
     r = -1;
   }
   tf->a0 = r;

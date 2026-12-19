@@ -1,18 +1,18 @@
-// forkdemo: fork() e wait() come nel capitolo 5 di OSTEP (p2.c).
+// forkdemo: fork() and wait() as in chapter 5 of OSTEP (p2.c).
 #include "user.h"
 
 int main(void)
 {
-  printf("ciao, sono il padre (pid:%d)\n", getpid());
+  printf("hello, I am the parent (pid:%d)\n", getpid());
   int rc = fork();
   if (rc < 0) {
-    printf("fork fallita\n");
+    printf("fork failed\n");
     exit(1);
   } else if (rc == 0) {
-    printf("ciao, sono il figlio (pid:%d)\n", getpid());
+    printf("hello, I am the child (pid:%d)\n", getpid());
   } else {
     int rc_wait = wait(0);
-    printf("sono il padre di %d (rc_wait:%d) (pid:%d)\n", rc, rc_wait, getpid());
+    printf("I am the parent of %d (rc_wait:%d) (pid:%d)\n", rc, rc_wait, getpid());
   }
   exit(0);
 }

@@ -1,9 +1,9 @@
-// Processi: creazione, fork/exit/wait, sleep/wakeup e il ciclo dello scheduler.
-// (OSTEP cap. 4, 5, 6)
+// Processes: creation, fork/exit/wait, sleep/wakeup and the scheduler loop.
+// (OSTEP ch. 4, 5, 6)
 //
-// Nel blocco 1 c'è una sola CPU e il kernel gira con gli interrupt spenti,
-// tranne che nel ciclo idle dello scheduler. Per questo non servono lock:
-// nel blocco 3 accenderemo più CPU e vedremo cosa si rompe.
+// In block 1 there is a single CPU and the kernel runs with interrupts off,
+// except in the scheduler's idle loop. That is why no locks are needed:
+// in block 3 we will turn on more CPUs and see what breaks.
 #include "defs.h"
 #include "riscv.h"
 #include "proc.h"
@@ -34,7 +34,7 @@ struct proc *findproc(int pid)
   return 0;
 }
 
-// Un nuovo processo parte da qui alla sua prima esecuzione.
+// A new process starts here the first time it runs.
 static void forkret(void)
 {
   usertrapret();
@@ -77,7 +77,7 @@ void procinit(void)
     procs[i].state = UNUSED;
 }
 
-// Il primo processo: esegue il programma "init".
+// The first process: runs the "init" program.
 void userinit(void)
 {
   struct proc *p = allocproc();
@@ -88,7 +88,7 @@ void userinit(void)
   make_runnable(p, ENQ_ARRIVE);
 }
 
-// p diventa pronto e la politica lo mette in coda.
+// p becomes ready and the policy queues it.
 void make_runnable(struct proc *p, int why)
 {
   p->state = RUNNABLE;
@@ -101,8 +101,8 @@ void make_runnable(struct proc *p, int why)
   policy->enqueue(p, why);
 }
 
-// Il "cancello": la shell lo chiude, crea tutti i job, poi lo riapre.
-// Così i job arrivano nello stesso tick, come nei simulatori di OSTEP.
+// The "gate": the shell closes it, creates all the jobs, then opens it again.
+// The jobs then arrive in the same tick, as in the OSTEP simulators.
 void release_held(void)
 {
   gate_closed = 0;
@@ -112,7 +112,7 @@ void release_held(void)
     if (p->state == HELD)
       n++;
   trace("BATCH n=%d", n);
-  for (;;) {   // in ordine di pid
+  for (;;) {   // in pid order
     struct proc *best = 0;
     for (struct proc *p = procs; p < &procs[NPROC]; p++)
       if (p->state == HELD && (!best || p->pid < best->pid))
@@ -123,22 +123,22 @@ void release_held(void)
   }
 }
 
-// Ciclo dello scheduler (OSTEP cap. 6-7): chiede alla politica il prossimo
-// processo e gli passa la CPU con swtch(). Ci torna quando il processo
-// cede la CPU (yield, sleep, exit).
+// Scheduler loop (OSTEP ch. 6-7): asks the policy for the next process
+// and hands it the CPU with swtch(). Control comes back here when the
+// process gives up the CPU (yield, sleep, exit).
 void scheduler(void)
 {
   for (;;) {
     intr_off();
     struct proc *p = policy->pick();
     if (!p) {
-      // Niente da fare: aspetta un interrupt (timer o console).
+      // Nothing to do: wait for an interrupt (timer or console).
       wfi();
-      intr_on();   // qui viene servito l'interrupt in attesa
+      intr_on();   // the pending interrupt is taken here
       continue;
     }
     if (p->state != RUNNABLE)
-      panic("scheduler: la politica ha scelto un processo non pronto");
+      panic("scheduler: the policy picked a process that is not ready");
     p->state = RUNNING;
     p->slice_used = 0;
     if (!p->ran) {
@@ -154,12 +154,12 @@ void scheduler(void)
   }
 }
 
-// Torna allo scheduler. Il chiamante ha già cambiato lo stato del processo.
+// Return to the scheduler. The caller has already changed the process state.
 void sched(void)
 {
   struct proc *p = myproc();
   if (p->state == RUNNING)
-    panic("sched: processo ancora RUNNING");
+    panic("sched: process still RUNNING");
   swtch(&p->ctx, &cpu0.ctx);
 }
 
@@ -189,7 +189,7 @@ void wakeup(void *chan)
       make_runnable(p, ENQ_WAKE);
 }
 
-// Chiamata a ogni tick: sveglia chi ha finito sleep(n).
+// Called on every tick: wakes processes whose sleep(n) is over.
 void wake_timers(void)
 {
   for (struct proc *p = procs; p < &procs[NPROC]; p++)
@@ -197,7 +197,7 @@ void wake_timers(void)
       make_runnable(p, ENQ_WAKE);
 }
 
-// fork() (OSTEP cap. 5): copia memoria e registri; il figlio riceve 0.
+// fork() (OSTEP ch. 5): copies memory and registers; the child gets 0.
 int kfork(void)
 {
   struct proc *p = myproc();
@@ -226,8 +226,8 @@ void kexit(int status)
 {
   struct proc *p = myproc();
   if (p == initproc)
-    panic("init è terminato");
-  // gli orfani vengono adottati da init
+    panic("init exited");
+  // orphans are adopted by init
   for (struct proc *c = procs; c < &procs[NPROC]; c++) {
     if (c->state != UNUSED && c->parent == p) {
       c->parent = initproc;
@@ -241,10 +241,10 @@ void kexit(int status)
   trace("EXIT pid=%d status=%d runtime=%lu", p->pid, status, p->runtime);
   wakeup(p->parent);
   sched();
-  panic("uno zombie è tornato in esecuzione");
+  panic("a zombie ran again");
 }
 
-// wait(): aspetta un figlio terminato e ne libera le risorse.
+// wait(): waits for a child that has exited and frees its resources.
 int kwait(uint64 addr)
 {
   struct proc *p = myproc();
@@ -270,7 +270,7 @@ int kwait(uint64 addr)
 
 void procdump(void)
 {
-  kprintf("PID  PPID  STATO    NOME        CPU(tick)  LIVELLO  BIGLIETTI\n");
+  kprintf("PID  PPID  STATE    NAME        CPU(ticks) LEVEL    TICKETS\n");
   for (struct proc *p = procs; p < &procs[NPROC]; p++) {
     if (p->state == UNUSED)
       continue;
@@ -278,5 +278,5 @@ void procdump(void)
             p->parent ? p->parent->pid : 0, statename[p->state], p->name,
             p->runtime, p->level, p->tickets);
   }
-  kprintf("pagine fisiche libere: %d (%d KB)\n", nfreepages, nfreepages * 4);
+  kprintf("free physical pages: %d (%d KB)\n", nfreepages, nfreepages * 4);
 }

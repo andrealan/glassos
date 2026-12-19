@@ -1,9 +1,9 @@
-// Allocatore della memoria fisica a pagine da 4 KB, con una free list
-// (OSTEP cap. 17). Nel blocco 2 diventerà intercambiabile e osservabile.
+// Physical memory allocator for 4 KB pages, using a free list
+// (OSTEP ch. 17). In block 2 it will become pluggable and observable.
 #include "defs.h"
 #include "riscv.h"
 
-extern char end[];   // fine del kernel, dal linker script
+extern char end[];   // end of the kernel, from the linker script
 
 struct run {
   struct run *next;
@@ -28,7 +28,7 @@ void kinit(void)
     kfree((void *)p);
 }
 
-// Restituisce una pagina azzerata, o 0 se la memoria è finita.
+// Return a zeroed page, or 0 if memory has run out.
 void *kalloc(void)
 {
   struct run *r = freelist;

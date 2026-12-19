@@ -3,7 +3,7 @@ ENTRY(_entry)
 
 SECTIONS
 {
-  /* OpenSBI salta qui in modalità supervisor */
+  /* OpenSBI jumps here in supervisor mode */
   . = 0x80200000;
   .text : { *(.text.entry) *(.text .text.*) }
   . = ALIGN(4096);

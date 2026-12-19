@@ -3,9 +3,9 @@
 
 void main(void)
 {
-  kprintf("\nGlassOS - un sistema operativo di vetro per OSTEP\n");
+  kprintf("\nGlassOS - a glass-box operating system for OSTEP\n");
   kinit();
-  kprintf("memoria: %d pagine libere (%d KB)\n", nfreepages, nfreepages * 4);
+  kprintf("memory: %d free pages (%d KB)\n", nfreepages, nfreepages * 4);
   kvminit();
   procinit();
   sched_init();

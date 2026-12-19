@@ -1,13 +1,13 @@
-// Memoria virtuale con Sv39 (OSTEP cap. 18-20).
+// Virtual memory with Sv39 (OSTEP ch. 18-20).
 //
-// Nel blocco 1 la paginazione è solo l'infrastruttura che serve a fork():
-// ogni processo ha il proprio spazio di indirizzamento.
-// Il blocco 2 la renderà visibile (vmmap, page fault, swap).
+// In block 1, paging is only the infrastructure fork() needs:
+// each process has its own address space.
+// Block 2 will make it visible (vmmap, page faults, swapping).
 //
-// Organizzazione della tabella radice (512 voci da 1 GB ciascuna):
-//   indice 0: dispositivi (UART...), gigapagina del kernel, senza bit U
-//   indice 1: memoria utente, pagine da 4 KB
-//   indice 2: RAM, gigapagina del kernel con mappatura identica (VA = PA)
+// Layout of the root table (512 entries of 1 GB each):
+//   index 0: devices (UART...), kernel gigapage, no U bit
+//   index 1: user memory, 4 KB pages
+//   index 2: RAM, kernel gigapage with an identity mapping (VA = PA)
 #include "defs.h"
 #include "riscv.h"
 
@@ -27,14 +27,14 @@ void kvmuse(pagetable_t pt)
   sfence_vma();
 }
 
-// Trova la PTE di livello 0 per va, creando le tabelle intermedie se alloc.
+// Find the level-0 PTE for va, creating intermediate tables if alloc is set.
 static pte_t *walk(pagetable_t pt, uint64 va, int alloc)
 {
   for (int level = 2; level > 0; level--) {
     pte_t *pte = &pt[PX(level, va)];
     if (*pte & PTE_V) {
       if (*pte & (PTE_R | PTE_W | PTE_X))
-        return 0;   // gigapagina del kernel: non è memoria utente
+        return 0;   // kernel gigapage: not user memory
       pt = (pagetable_t)PTE2PA(*pte);
     } else {
       if (!alloc)
@@ -59,7 +59,7 @@ pagetable_t uvmcreate(void)
   return pt;
 }
 
-// Alloca una pagina fisica e la mappa all'indirizzo utente va.
+// Allocate a physical page and map it at user address va.
 int uvmmap(pagetable_t pt, uint64 va, int perm)
 {
   if (va < USER_BASE || va >= USER_TOP)
@@ -88,7 +88,7 @@ static void freetree(pagetable_t t, int level)
   kfree(t);
 }
 
-// Libera tutta la memoria utente e la tabella radice.
+// Free all user memory and the root table.
 void uvmfree(pagetable_t pt)
 {
   if (pt[1] & PTE_V)
@@ -117,7 +117,7 @@ static int copytree(pagetable_t src, pagetable_t dst, int level)
   return 0;
 }
 
-// fork(): copia pagina per pagina la memoria utente (il copy-on-write è un esercizio futuro).
+// fork(): copy user memory page by page (copy-on-write is a future exercise).
 int uvmcopy(pagetable_t old, pagetable_t new)
 {
   if (!(old[1] & PTE_V))
@@ -129,7 +129,7 @@ int uvmcopy(pagetable_t old, pagetable_t new)
   return copytree((pagetable_t)PTE2PA(old[1]), t, 1);
 }
 
-// Indirizzo fisico della pagina utente che contiene va, controllando i permessi.
+// Physical address of the user page containing va, checking permissions.
 static uint64 userpage(pagetable_t pt, uint64 va, int need)
 {
   if (va < USER_BASE || va >= USER_TOP)
@@ -140,8 +140,8 @@ static uint64 userpage(pagetable_t pt, uint64 va, int need)
   return PTE2PA(*pte);
 }
 
-// Il kernel vede tutta la RAM a indirizzi fisici, quindi copia
-// attraverso l'indirizzo fisico della pagina utente.
+// The kernel sees all RAM at physical addresses, so it copies
+// through the physical address of the user page.
 static int copyto(pagetable_t pt, uint64 dstva, const void *src, uint64 len, int need)
 {
   const char *s = src;
@@ -166,7 +166,7 @@ int copyout(pagetable_t pt, uint64 dstva, const void *src, uint64 len)
   return copyto(pt, dstva, src, len, PTE_U | PTE_W);
 }
 
-// Come copyout ma ignora il permesso di scrittura: serve a exec per caricare il codice.
+// Like copyout but ignores the write permission: exec uses it to load code.
 int copyout_raw(pagetable_t pt, uint64 dstva, const void *src, uint64 len)
 {
   return copyto(pt, dstva, src, len, PTE_U);

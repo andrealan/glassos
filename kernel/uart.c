@@ -1,10 +1,10 @@
-// Driver minimo della UART 16550 (in polling: gli interrupt arrivano nel blocco 4).
+// Minimal 16550 UART driver (polling: interrupts arrive in block 4).
 #include "defs.h"
 
 #define REG(r) ((volatile uint8 *)(UART0 + (r)))
-#define RHR 0          // registro di ricezione
-#define THR 0          // registro di trasmissione
-#define LSR 5          // registro di stato della linea
+#define RHR 0          // receive holding register
+#define THR 0          // transmit holding register
+#define LSR 5          // line status register
 #define LSR_RX_READY  0x01
 #define LSR_TX_IDLE   0x20
 
