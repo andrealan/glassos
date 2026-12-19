@@ -18,7 +18,7 @@ while the system is running.
 - [Comparison with the OSTEP simulators](#comparison-with-the-ostep-simulators)
 - [How block 1 works](#how-block-1-works)
 - [File map](#file-map)
-- [Internals handout, in Italian](docs/dispensa-blocco1.md): boot, main files, data structures, review questions
+- [Internals handout](docs/internals-block1.md): boot, main files, data structures, review questions
 - [Next blocks](#next-blocks)
 
 ## Requirements
@@ -74,7 +74,7 @@ project in class).
 
 | Demo | Lecture | What it shows |
 |---|---|---|
-| `block1-tour.txt` | 1-3 | **The whole block in one run**: processes, fork, FIFO, SJF, RR, MLFQ, lottery. A presenter's guide (in Italian) is in [`docs/demo-blocco1.md`](docs/demo-blocco1.md) |
+| `block1-tour.txt` | 1-3 | **The whole block in one run**: processes, fork, FIFO, SJF, RR, MLFQ, lottery. A presenter's guide is in [`docs/demo-block1.md`](docs/demo-block1.md) |
 | `virtualization.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP ch. 2), `forkdemo` (ch. 5), `ps` |
 | `fifo-sjf.txt` | 3 | The FIFO convoy effect and how SJF fixes it (ch. 7) |
 | `rr.txt` | 3 | Response time versus turnaround: SJF, RR with quantum 1 and 5 (ch. 7) |

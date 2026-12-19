@@ -1,3 +1,5 @@
+*[English](internals-block1.md) | Italiano*
+
 # GlassOS, blocco 1: dispensa sugli internals
 
 Questa dispensa descrive come è fatto dentro il blocco 1 di GlassOS:

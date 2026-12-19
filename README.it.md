@@ -20,7 +20,7 @@ timer, context switch e cinque politiche di scheduling intercambiabili a caldo.
 - [Confronto con i simulatori di OSTEP](#confronto-con-i-simulatori-di-ostep)
 - [Come funziona il blocco 1](#come-funziona-il-blocco-1)
 - [Mappa dei file](#mappa-dei-file)
-- [Dispensa sugli internals](docs/dispensa-blocco1.md): avvio, file principali, strutture dati, domande di ripasso
+- [Dispensa sugli internals](docs/internals-block1.it.md): avvio, file principali, strutture dati, domande di ripasso
 - [Prossimi blocchi](#prossimi-blocchi)
 
 ## Requisiti
@@ -76,7 +76,7 @@ completo) e `out/<demo>.html` (il Gantt grafico, da proiettare in aula).
 
 | Demo | Lezione | Cosa mostra |
 |---|---|---|
-| `block1-tour.txt` | 1-3 | **Tutto il blocco in un'unica esecuzione**: processi, fork, FIFO, SJF, RR, MLFQ, lottery. La guida per presentarla è in [`docs/demo-blocco1.md`](docs/demo-blocco1.md) |
+| `block1-tour.txt` | 1-3 | **Tutto il blocco in un'unica esecuzione**: processi, fork, FIFO, SJF, RR, MLFQ, lottery. La guida per presentarla è in [`docs/demo-block1.it.md`](docs/demo-block1.it.md) |
 | `virtualization.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP cap. 2), `forkdemo` (cap. 5), `ps` |
 | `fifo-sjf.txt` | 3 | Il convoy effect di FIFO e come lo risolve SJF (cap. 7) |
 | `rr.txt` | 3 | Tempo di risposta contro turnaround: SJF, RR con quanto 1 e 5 (cap. 7) |

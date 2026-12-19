@@ -1,3 +1,5 @@
+*[English](demo-block1.md) | Italiano*
+
 # Demo del blocco 1: guida per chi presenta
 
 Una demo di circa 15 minuti sui concetti delle lezioni 1-3 (OSTEP capitoli 2, 4-9).
@@ -168,8 +170,9 @@ Stesso carico, ma con `boost=20`.
 > un processore RISC-V emulato, non da un modello. E coincide con i simulatori
 > degli homework di OSTEP: sotto ogni diagramma c'è il comando per verificarlo."
 
-Per chi vuole approfondire: il README spiega il codice, e l'ordine di lettura
-consigliato parte da `kernel/proc.h` e `kernel/trap.c`.
+Per chi vuole approfondire: il README spiega il codice, e la
+[dispensa sugli internals](internals-block1.it.md) descrive l'avvio e i file principali.
+L'ordine di lettura consigliato parte da `kernel/proc.h` e `kernel/trap.c`.
 
 ## Se qualcosa va storto
 
