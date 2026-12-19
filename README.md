@@ -18,6 +18,7 @@ while the system is running.
 - [Comparison with the OSTEP simulators](#comparison-with-the-ostep-simulators)
 - [How block 1 works](#how-block-1-works)
 - [File map](#file-map)
+- [Internals handout, in Italian](docs/dispensa-blocco1.md): boot, main files, data structures, review questions
 - [Next blocks](#next-blocks)
 
 ## Requirements
