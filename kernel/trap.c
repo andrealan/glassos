@@ -43,6 +43,8 @@ static void clockintr(void)
 {
   sbi_set_timer(r_time() + TIMEBASE / TICK_HZ);
   ticks++;
+  if (release_pending)
+    release_held();   // the shell's jobs arrive on this tick boundary
   console_poll();
   wake_timers();
   if (policy->global_tick)

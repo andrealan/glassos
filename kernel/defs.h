@@ -51,6 +51,7 @@ int copyinstr(pagetable_t pt, char *dst, uint64 srcva, uint64 max);
 
 // proc.c
 extern int gate_closed;
+extern int release_pending;
 struct proc *myproc(void);
 void procinit(void);
 void userinit(void);

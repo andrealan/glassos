@@ -15,6 +15,7 @@ static char kstacks[NPROC][KSTACK_SIZE] __attribute__((aligned(16)));
 static int nextpid = 1;
 static struct proc *initproc;
 int gate_closed;
+int release_pending;   // the gate opens at the start of the next tick
 
 static const char *statename[] = {
   [UNUSED] "unused", [USED] "used", [HELD] "held", [RUNNABLE] "ready",
@@ -102,10 +103,14 @@ void make_runnable(struct proc *p, int why)
 }
 
 // The "gate": the shell closes it, creates all the jobs, then opens it again.
-// The jobs then arrive in the same tick, as in the OSTEP simulators.
+// Opening it only sets release_pending: clockintr() calls this function at
+// the start of the next tick, so the jobs arrive together exactly on a tick
+// boundary, as in the OSTEP simulators. If they arrived mid-tick, the first
+// job would be charged a whole tick of CPU for a fraction of one.
 void release_held(void)
 {
   gate_closed = 0;
+  release_pending = 0;
   batch_t0 = ticks;
   int n = 0;
   for (struct proc *p = procs; p < &procs[NPROC]; p++)

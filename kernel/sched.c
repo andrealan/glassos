@@ -133,7 +133,7 @@ long sched_ctl(int key, long a, long b)
     if (a)
       gate_closed = 1;
     else
-      release_held();
+      release_pending = 1;   // released by clockintr() on the next tick
     return 0;
   case SC_HINT:
     if (!(p = findproc(a)))
