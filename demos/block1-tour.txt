@@ -1,0 +1,44 @@
+# ================================================================
+# GlassOS block 1 tour - lectures 1-3 (OSTEP ch. 2, 4-9)
+# ================================================================
+#
+# Step 1 - Processes (ch. 4): init and the shell are already running.
+ps
+#
+# Step 2 - CPU virtualization (ch. 2): three programs, one CPU.
+cpu A 3 & cpu B 3 & cpu C 3
+#
+# Step 3 - The process API (ch. 5): fork() and wait().
+forkdemo
+#
+# Step 4 - FIFO and the convoy effect (ch. 7). Predict: who waits most?
+trace on
+sched fifo
+job 30 & job 5 & job 5
+#
+# Step 5 - SJF on the same jobs. Predict: average turnaround?
+sched sjf
+job 30 & job 5 & job 5
+#
+# Step 6 - Round robin (ch. 7): great response time, poor turnaround.
+sched rr q=1
+job 20 & job 20 & job 20
+#
+# Step 7 - MLFQ (ch. 8): the long job moves down, the I/O job stays up.
+sched mlfq levels=3 q=2 allot=2 boost=0 stay=1
+job 30 & iojob 1 3 10
+#
+# Step 8 - MLFQ starvation: two interactive jobs starve the long one...
+sched mlfq levels=3 q=2 allot=2 boost=0 stay=1
+job 20 & iojob 2 1 30 & iojob 2 1 30
+#
+# Step 9 - ...and the priority boost (rule 5) fixes it.
+sched mlfq levels=3 q=2 allot=2 boost=20 stay=1
+job 20 & iojob 2 1 30 & iojob 2 1 30
+#
+# Step 10 - Lottery (ch. 9): 300 tickets against 100.
+sched lottery q=1 seed=42
+t=300 job 40 & t=100 job 40
+trace off
+#
+# End of the tour.

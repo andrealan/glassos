@@ -72,6 +72,7 @@ project in class).
 
 | Demo | Lecture | What it shows |
 |---|---|---|
+| `block1-tour.txt` | 1-3 | **The whole block in one run**: processes, fork, FIFO, SJF, RR, MLFQ, lottery. A presenter's guide (in Italian) is in [`docs/demo-blocco1.md`](docs/demo-blocco1.md) |
 | `virtualization.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP ch. 2), `forkdemo` (ch. 5), `ps` |
 | `fifo-sjf.txt` | 3 | The FIFO convoy effect and how SJF fixes it (ch. 7) |
 | `rr.txt` | 3 | Response time versus turnaround: SJF, RR with quantum 1 and 5 (ch. 7) |
@@ -203,9 +204,10 @@ The states are those of figure 4.2 in the book, with two additions:
 
 - **HELD** is the shell's "gate". With `job 30 & job 5 & job 5` the shell
   creates the three processes while holding them back, then releases them all
-  at once. They therefore arrive in the same tick, as in the simulators, where
-  every job starts at t=0. Without the gate, the timer could start the first
-  job before the second one exists.
+  at once, on the next tick boundary. They therefore arrive in the same tick,
+  as in the simulators, where every job starts at t=0. Without the gate, the
+  timer could start the first job before the second one exists; releasing
+  mid-tick would charge the first job a whole tick of CPU for a fraction of one.
 - **ZOMBIE**: the process has finished, but its parent has not yet collected
   its exit status with `wait()`.
 

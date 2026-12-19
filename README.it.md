@@ -74,6 +74,7 @@ completo) e `out/<demo>.html` (il Gantt grafico, da proiettare in aula).
 
 | Demo | Lezione | Cosa mostra |
 |---|---|---|
+| `block1-tour.txt` | 1-3 | **Tutto il blocco in un'unica esecuzione**: processi, fork, FIFO, SJF, RR, MLFQ, lottery. La guida per presentarla è in [`docs/demo-blocco1.md`](docs/demo-blocco1.md) |
 | `virtualization.txt` | 1-2 | `cpu A & cpu B & cpu C` (OSTEP cap. 2), `forkdemo` (cap. 5), `ps` |
 | `fifo-sjf.txt` | 3 | Il convoy effect di FIFO e come lo risolve SJF (cap. 7) |
 | `rr.txt` | 3 | Tempo di risposta contro turnaround: SJF, RR con quanto 1 e 5 (cap. 7) |
@@ -204,10 +205,11 @@ Gli stati sono quelli della figura 4.2 del libro, con due aggiunte:
 ```
 
 - **HELD** è il "cancello" della shell. Con `job 30 & job 5 & job 5` la shell
-  crea i tre processi tenendoli fermi, poi li libera tutti insieme. Così
-  arrivano allo stesso tick, come nei simulatori, dove tutti i job partono a t=0.
-  Senza il cancello, il timer potrebbe far partire il primo job prima che il
-  secondo esista.
+  crea i tre processi tenendoli fermi, poi li libera tutti insieme, all'inizio del
+  tick successivo. Così arrivano allo stesso tick, come nei simulatori, dove tutti
+  i job partono a t=0. Senza il cancello, il timer potrebbe far partire il primo
+  job prima che il secondo esista; liberandoli a metà di un tick, al primo job
+  verrebbe addebitato un tick intero di CPU per una sua frazione.
 - **ZOMBIE**: il processo è finito, ma il padre non ha ancora raccolto il suo
   codice di uscita con `wait()`.
 
