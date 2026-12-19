@@ -18,7 +18,7 @@ while the system is running.
 - [Comparison with the OSTEP simulators](#comparison-with-the-ostep-simulators)
 - [How block 1 works](#how-block-1-works)
 - [File map](#file-map)
-- [Internals handout](docs/internals-block1.md): boot, main files, data structures, review questions
+- [Internals handout](docs/internals-block1.md): boot, memory initialization, limited direct execution, main files, data structures, review questions
 - [Next blocks](#next-blocks)
 
 ## Requirements

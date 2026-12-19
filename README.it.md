@@ -20,7 +20,7 @@ timer, context switch e cinque politiche di scheduling intercambiabili a caldo.
 - [Confronto con i simulatori di OSTEP](#confronto-con-i-simulatori-di-ostep)
 - [Come funziona il blocco 1](#come-funziona-il-blocco-1)
 - [Mappa dei file](#mappa-dei-file)
-- [Dispensa sugli internals](docs/internals-block1.it.md): avvio, file principali, strutture dati, domande di ripasso
+- [Dispensa sugli internals](docs/internals-block1.it.md): avvio, inizializzazione della memoria, limited direct execution, file principali, strutture dati, domande di ripasso
 - [Prossimi blocchi](#prossimi-blocchi)
 
 ## Requisiti
