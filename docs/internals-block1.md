@@ -245,18 +245,18 @@ addresses depend on QEMU and on the build):
 ```
 GlassOS - a glass-box operating system for OSTEP
 [boot] sbi      ch. 6     OpenSBI v1.3 in M-mode, SBI spec 1.0, hart 0, device tree 0x87e00000
-[boot] kernel   -         image 0x80200000-0x80277000, 476 KB: text 14, rodata 161, data 1, bss 292 KB
+[boot] kernel   -         image 0x80200000-0x8027f000, 508 KB: text 14, rodata 194, data 1, bss 292 KB
 [boot] kernel   ch. 6     S-mode, .bss cleared, boot stack stack0 (16 KB)
 [boot] uart     ch. 36    16550 at 0x10000000, polled, set up by OpenSBI
-[boot] kalloc   ch. 17    free list 0x80277000-0x88000000: 32137 pages of 4 KB (125 MB)
+[boot] kalloc   ch. 17    free list 0x8027f000-0x88000000: 32129 pages of 4 KB (125 MB)
 [boot] vm       ch. 18-20 kernel page table 0x87fff000: devices 0-1 GB, RAM 2-3 GB (identity)
 [boot] vm       ch. 18-20 Sv39 on, satp 0x8000000000087fff; user space 0x40000000-0x80000000
-[boot] proc     ch. 4     32 slots at 0x8026e160, kernel stacks 32 x 8 KB at 0x8022e160
+[boot] proc     ch. 4     32 slots at 0x80276160, kernel stacks 32 x 8 KB at 0x80236160
 [boot] sched    ch. 7-9   policy rr q=1; plugins: fifo sjf stcf rr mlfq lottery
 [boot] trap     ch. 6     stvec = kernelvec 0x80203260; uservec 0x802032c0, userret 0x80203342
 [boot] trap     ch. 6     14 system calls: number in a7, arguments in a0-a5
 [boot] timer    ch. 6     100 Hz, 1 tick = 10 ms = 100000 cycles at 10 MHz, via SBI
-[boot] exec     ch. 5     6 programs in .rodata: init sh job iojob cpu forkdemo
+[boot] exec     ch. 5     7 programs in .rodata: init sh job iojob cpu forkdemo systest
 [boot] proc     ch. 4-5   pid 1 init: page table 0x87ffd000, 10 pages, entry 0x40001000, sp 0x7fffffe0
 [boot] sched    ch. 6-7   scheduler loop: interrupts on only when idle
 ```
@@ -342,8 +342,8 @@ static char kstacks[NPROC][KSTACK_SIZE] __attribute__((aligned(16)));
 
 | Symbol | Address (current build) | Size |
 |---|---|---|
-| `kstacks` | `0x8022e160` | 256 KB |
-| `procs` | `0x8026e160` | 32 × 528 bytes = 16.5 KB |
+| `kstacks` | `0x80236160` | 256 KB |
+| `procs` | `0x80276160` | 32 × 528 bytes = 16.5 KB |
 
 Each `struct proc` also contains the `trapframe` and the `context`. The
 `pagetable` field instead is only a pointer: page tables and program memory
@@ -1096,10 +1096,10 @@ ones chosen by `kernel/kernel.ld`. The values below are from the current build
 |---|---|---|
 | `0x80000000`-`0x8005ffff` | OpenSBI: firmware code and data, protected (see below) | 384 KB |
 | `0x80200000` | `.text`: kernel code, `_entry` first | 14 KB |
-| `0x80204000` | `.rodata`: kernel constants **and the user programs' ELF files** (`build/userprogs.S`), with the `progtab` table | 160 KB |
-| `0x8022d000` | `.data`: initialized global variables | < 1 KB |
-| `0x8022e000` | `.bss`: `kstacks` (32 stacks of 8 KB = 256 KB), `procs[32]`, `stack0` (16 KB) | 292 KB |
-| `0x80277000` = `end` | **start of free memory**, up to `PHYSTOP` | 32137 pages (125.5 MB) |
+| `0x80204000` | `.rodata`: kernel constants **and the user programs' ELF files** (`build/userprogs.S`), with the `progtab` table | 193 KB |
+| `0x80235000` | `.data`: initialized global variables | < 1 KB |
+| `0x80236000` | `.bss`: `kstacks` (32 stacks of 8 KB = 256 KB), `procs[32]`, `stack0` (16 KB) | 292 KB |
+| `0x8027f000` = `end` | **start of free memory**, up to `PHYSTOP` | 32129 pages (125.5 MB) |
 
 At boot OpenSBI prints the regions it protects with PMP (Physical Memory
 Protection), for example:
@@ -1156,7 +1156,7 @@ static struct run *freelist;
 
 void kinit(void) {
   for (p = PGROUNDUP(end); p + PGSIZE <= PHYSTOP; p += PGSIZE)
-    kfree((void *)p);               // 32137 times
+    kfree((void *)p);               // 32129 times
 }
 ```
 
@@ -1278,8 +1278,8 @@ This is what `init`'s table looks like after `kexec`:
 ```
 
 10 pages in total: 4 for tables, 2 for the program, 4 for the stack. You can
-check it: at boot the `[boot] kalloc` line shows 32137 pages, and the `ps`
-command right after shows `free physical pages: 32115`. The difference, 22
+check it: at boot the `[boot] kalloc` line shows 32129 pages, and the `ps`
+command right after shows `free physical pages: 32107`. The difference, 22
 pages, is `kernel_pt` (1) + `init` (10) + `sh` (11: it also has a data page).
 
 ### 6.7 `fork` and freeing memory
@@ -1332,7 +1332,7 @@ There are two reasons:
 1. How is a program unable to read kernel memory, if the kernel is mapped in its page table?
 2. User memory is mapped even while the kernel runs: why does `sys_write` use `copyin` instead of reading `buf` directly?
 3. After `csrw satp` in `kvminit` paging is on: why is the next instruction found, instead of causing a page fault?
-4. At boot there are 32137 free pages; with the shell at the prompt, 32115. Where does the difference come from?
+4. At boot there are 32129 free pages; with the shell at the prompt, 32107. Where does the difference come from?
 
 <details>
 <summary><b>Answers</b></summary>
@@ -1407,14 +1407,19 @@ dynamic memory yet. They come with blocks 2 (`sbrk`), 3 (`clone`, locks) and
 
 ### 7.2 How to add a system call
 
-Four files, for example for `getppid()`:
+Four files, for example for a hypothetical `int foo(void)`:
 
-1. `include/syscall.h`: `#define SYS_getppid 15` and `SYS_COUNT` to 15;
-2. `user/usys.S`: `SYSCALL(getppid)`;
-3. `user/user.h`: `int getppid(void);`
-4. `kernel/syscall.c`: `case SYS_getppid: r = p->parent ? p->parent->pid : 0; break;`
+1. `include/syscall.h`: `#define SYS_foo 15` and `SYS_COUNT` to 15;
+2. `user/usys.S`: `SYSCALL(foo)`, the stub that puts 15 in `a7` and executes `ecall`;
+3. `user/user.h`: `int foo(void);`
+4. `kernel/syscall.c`: `case SYS_foo: r = ...; break;`, with the arguments in
+   `tf->a0`...`tf->a5`; if an argument is a pointer, go through
+   `copyin`/`copyout` (§6.8).
 
 The Makefile rebuilds everything; the `[boot] trap` line will show 15 calls.
+To practice, there is the [lab](lab-syscall.md): `getppid`, `getprocinfo`
+with a pointer, a program that uses them, and measuring the cost of a system
+call.
 
 ### 7.3 Interrupt sources
 
@@ -1611,6 +1616,7 @@ Line counts are approximate. ★ = read these first. A suggested reading order:
 | ★ `user/sh.c` | the shell: `fork`, `exec`, `wait`, built-in commands |
 | `user/init.c` | first process: starts the shell and adopts orphans |
 | `user/job.c`, `iojob.c`, `cpu.c`, `forkdemo.c` | workloads for the demos |
+| `user/systest.c`, `include/procinfo.h` | the [system call lab](lab-syscall.md): its checker and the structure of `getprocinfo` |
 
 ---
 

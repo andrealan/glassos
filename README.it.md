@@ -22,6 +22,7 @@ timer, context switch e cinque politiche di scheduling intercambiabili a caldo.
 - [Mappa dei file](#mappa-dei-file)
 - [Capitoli di OSTEP e componenti di GlassOS](#capitoli-di-ostep-e-componenti-di-glassos)
 - [Dispensa sugli internals](docs/internals-block1.it.md): come funziona dentro il blocco 1, nell'ordine di OSTEP: avvio, processi, limited direct execution, scheduling, memoria, chiamate di sistema e UART; ogni sezione con domande di ripasso e risposte, più mappa dei file, strutture dati e glossario
+- [Laboratorio: una nuova chiamata di sistema](docs/lab-syscall.it.md): `getppid`, `getprocinfo` e il costo di una chiamata di sistema, verificati dal programma `systest`
 - [Prossimi blocchi](#prossimi-blocchi)
 
 ## Requisiti
@@ -83,6 +84,7 @@ completo) e `out/<demo>.html` (il Gantt grafico, da proiettare in aula).
 | `rr.txt` | 3 | Tempo di risposta contro turnaround: SJF, RR con quanto 1 e 5 (cap. 7) |
 | `mlfq.txt` | 3 | Retrocessione, starvation, boost, job che inganna lo scheduler (cap. 8, fig. 8.3-8.6) |
 | `lottery.txt` | 3 | Biglietti, unfairness e job lunghi contro job corti (cap. 9, fig. 9.2) |
+| `lab-syscall.txt` | 3 | Esegue `systest`, il verificatore del [laboratorio sulle chiamate di sistema](docs/lab-syscall.it.md) |
 
 Per scrivere una demo nuova basta un file di testo con i comandi della shell.
 Le righe che iniziano con `#` sono commenti e compaiono nel log.
@@ -213,6 +215,7 @@ kernel/
   console.c       lettura di una riga dalla UART
   uart.c, sbi.c, printf.c, string.c
 include/syscall.h numeri delle chiamate di sistema e chiavi di sysctl
+include/procinfo.h la struttura di getprocinfo() del laboratorio
 lib/format.c      printf condiviso tra kernel e programmi utente
 user/             init, shell e programmi, con una piccola libc
 tools/gantt.py    traccia -> Gantt ASCII/HTML + metriche + comando OSTEP equivalente

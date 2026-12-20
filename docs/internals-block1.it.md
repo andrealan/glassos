@@ -244,18 +244,18 @@ indirizzi dipendono da QEMU e dalla build):
 ```
 GlassOS - a glass-box operating system for OSTEP
 [boot] sbi      ch. 6     OpenSBI v1.3 in M-mode, SBI spec 1.0, hart 0, device tree 0x87e00000
-[boot] kernel   -         image 0x80200000-0x80277000, 476 KB: text 14, rodata 161, data 1, bss 292 KB
+[boot] kernel   -         image 0x80200000-0x8027f000, 508 KB: text 14, rodata 194, data 1, bss 292 KB
 [boot] kernel   ch. 6     S-mode, .bss cleared, boot stack stack0 (16 KB)
 [boot] uart     ch. 36    16550 at 0x10000000, polled, set up by OpenSBI
-[boot] kalloc   ch. 17    free list 0x80277000-0x88000000: 32137 pages of 4 KB (125 MB)
+[boot] kalloc   ch. 17    free list 0x8027f000-0x88000000: 32129 pages of 4 KB (125 MB)
 [boot] vm       ch. 18-20 kernel page table 0x87fff000: devices 0-1 GB, RAM 2-3 GB (identity)
 [boot] vm       ch. 18-20 Sv39 on, satp 0x8000000000087fff; user space 0x40000000-0x80000000
-[boot] proc     ch. 4     32 slots at 0x8026e160, kernel stacks 32 x 8 KB at 0x8022e160
+[boot] proc     ch. 4     32 slots at 0x80276160, kernel stacks 32 x 8 KB at 0x80236160
 [boot] sched    ch. 7-9   policy rr q=1; plugins: fifo sjf stcf rr mlfq lottery
 [boot] trap     ch. 6     stvec = kernelvec 0x80203260; uservec 0x802032c0, userret 0x80203342
 [boot] trap     ch. 6     14 system calls: number in a7, arguments in a0-a5
 [boot] timer    ch. 6     100 Hz, 1 tick = 10 ms = 100000 cycles at 10 MHz, via SBI
-[boot] exec     ch. 5     6 programs in .rodata: init sh job iojob cpu forkdemo
+[boot] exec     ch. 5     7 programs in .rodata: init sh job iojob cpu forkdemo systest
 [boot] proc     ch. 4-5   pid 1 init: page table 0x87ffd000, 10 pages, entry 0x40001000, sp 0x7fffffe0
 [boot] sched    ch. 6-7   scheduler loop: interrupts on only when idle
 ```
@@ -342,8 +342,8 @@ static char kstacks[NPROC][KSTACK_SIZE] __attribute__((aligned(16)));
 
 | Simbolo | Indirizzo (build attuale) | Dimensione |
 |---|---|---|
-| `kstacks` | `0x8022e160` | 256 KB |
-| `procs` | `0x8026e160` | 32 × 528 byte = 16,5 KB |
+| `kstacks` | `0x80236160` | 256 KB |
+| `procs` | `0x80276160` | 32 × 528 byte = 16,5 KB |
 
 Dentro ogni `struct proc` ci sono anche `trapframe` e `context`. Il campo
 `pagetable` invece è solo un puntatore: le tabelle delle pagine e la memoria del
@@ -1099,10 +1099,10 @@ Carica `kernel.elf` agli indirizzi scritti nel file ELF, cioè quelli decisi da
 |---|---|---|
 | `0x80000000`-`0x8005ffff` | OpenSBI: codice e dati del firmware, protetti (vedi sotto) | 384 KB |
 | `0x80200000` | `.text`: codice del kernel, `_entry` per primo | 14 KB |
-| `0x80204000` | `.rodata`: costanti del kernel **e i file ELF dei programmi utente** (`build/userprogs.S`), con la tabella `progtab` | 160 KB |
-| `0x8022d000` | `.data`: variabili globali inizializzate | < 1 KB |
-| `0x8022e000` | `.bss`: `kstacks` (32 stack da 8 KB = 256 KB), `procs[32]`, `stack0` (16 KB) | 292 KB |
-| `0x80277000` = `end` | **inizio della memoria libera**, fino a `PHYSTOP` | 32137 pagine (125,5 MB) |
+| `0x80204000` | `.rodata`: costanti del kernel **e i file ELF dei programmi utente** (`build/userprogs.S`), con la tabella `progtab` | 193 KB |
+| `0x80235000` | `.data`: variabili globali inizializzate | < 1 KB |
+| `0x80236000` | `.bss`: `kstacks` (32 stack da 8 KB = 256 KB), `procs[32]`, `stack0` (16 KB) | 292 KB |
+| `0x8027f000` = `end` | **inizio della memoria libera**, fino a `PHYSTOP` | 32129 pagine (125,5 MB) |
 
 All'avvio OpenSBI stampa le regioni che protegge con la PMP (Physical Memory
 Protection), per esempio:
@@ -1159,7 +1159,7 @@ static struct run *freelist;
 
 void kinit(void) {
   for (p = PGROUNDUP(end); p + PGSIZE <= PHYSTOP; p += PGSIZE)
-    kfree((void *)p);               // 32137 volte
+    kfree((void *)p);               // 32129 volte
 }
 ```
 
@@ -1281,8 +1281,8 @@ Così è fatta la tabella di `init` dopo `kexec`:
 ```
 
 In tutto 10 pagine: 4 di tabelle, 2 di programma, 4 di stack. Si può
-verificare: all'avvio la riga `[boot] kalloc` mostra 32137 pagine, e il
-comando `ps` subito dopo mostra `free physical pages: 32115`. La differenza, 22 pagine, è
+verificare: all'avvio la riga `[boot] kalloc` mostra 32129 pagine, e il
+comando `ps` subito dopo mostra `free physical pages: 32107`. La differenza, 22 pagine, è
 `kernel_pt` (1) + `init` (10) + `sh` (11: ha anche una pagina di dati).
 
 ### 6.7 `fork` e la liberazione della memoria
@@ -1336,7 +1336,7 @@ I motivi sono due:
 1. Come fa un programma a non poter leggere la memoria del kernel, se il kernel è mappato nella sua tabella?
 2. La memoria dell'utente è mappata anche mentre gira il kernel: perché `sys_write` usa `copyin` invece di leggere direttamente `buf`?
 3. Dopo `csrw satp` in `kvminit` la paginazione è attiva: perché l'istruzione successiva viene trovata, invece di causare una page fault?
-4. All'avvio ci sono 32137 pagine libere, con la shell al prompt 32115. Da dove viene la differenza?
+4. All'avvio ci sono 32129 pagine libere, con la shell al prompt 32107. Da dove viene la differenza?
 
 <details>
 <summary><b>Soluzioni</b></summary>
@@ -1412,14 +1412,19 @@ memoria dinamica. Arriveranno con i blocchi 2 (`sbrk`), 3 (`clone`, lock) e
 
 ### 7.2 Come si aggiunge una chiamata di sistema
 
-Quattro file, per esempio per `getppid()`:
+Quattro file, per esempio per un'ipotetica `int foo(void)`:
 
-1. `include/syscall.h`: `#define SYS_getppid 15` e `SYS_COUNT` a 15;
-2. `user/usys.S`: `SYSCALL(getppid)`;
-3. `user/user.h`: `int getppid(void);`
-4. `kernel/syscall.c`: `case SYS_getppid: r = p->parent ? p->parent->pid : 0; break;`
+1. `include/syscall.h`: `#define SYS_foo 15` e `SYS_COUNT` a 15;
+2. `user/usys.S`: `SYSCALL(foo)`, lo stub che mette 15 in `a7` ed esegue `ecall`;
+3. `user/user.h`: `int foo(void);`
+4. `kernel/syscall.c`: `case SYS_foo: r = ...; break;`, con gli argomenti in
+   `tf->a0`...`tf->a5`; se un argomento è un puntatore, si passa da
+   `copyin`/`copyout` (§6.8).
 
 Il Makefile ricompila tutto; la riga `[boot] trap` mostrerà 15 chiamate.
+Per esercitarsi c'è il [laboratorio](lab-syscall.it.md): `getppid`,
+`getprocinfo` con un puntatore, un programma che le usa e la misura del costo
+di una chiamata di sistema.
 
 ### 7.3 Le sorgenti di interrupt
 
@@ -1618,6 +1623,7 @@ consigliato: `proc.h` → `user/sh.c` (funzione `runline`) → `trap.c` →
 | ★ `user/sh.c` | la shell: `fork`, `exec`, `wait`, comandi interni |
 | `user/init.c` | primo processo: avvia la shell e adotta gli orfani |
 | `user/job.c`, `iojob.c`, `cpu.c`, `forkdemo.c` | carichi di lavoro per le demo |
+| `user/systest.c`, `include/procinfo.h` | il [laboratorio sulle chiamate di sistema](lab-syscall.it.md): il verificatore e la struttura di `getprocinfo` |
 
 ---
 

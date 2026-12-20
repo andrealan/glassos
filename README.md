@@ -20,6 +20,7 @@ while the system is running.
 - [File map](#file-map)
 - [OSTEP chapters and GlassOS components](#ostep-chapters-and-glassos-components)
 - [Internals handout](docs/internals-block1.md): how block 1 works inside, following OSTEP's order: boot, processes, limited direct execution, scheduling, memory, system calls and the UART; each section with review questions and answers, plus file map, data structures and glossary
+- [Lab: a new system call](docs/lab-syscall.md): `getppid`, `getprocinfo` and the cost of a system call, checked by the `systest` program
 - [Next blocks](#next-blocks)
 
 ## Requirements
@@ -81,6 +82,7 @@ project in class).
 | `rr.txt` | 3 | Response time versus turnaround: SJF, RR with quantum 1 and 5 (ch. 7) |
 | `mlfq.txt` | 3 | Demotion, starvation, boost, a job that games the scheduler (ch. 8, fig. 8.3-8.6) |
 | `lottery.txt` | 3 | Tickets, unfairness, long jobs versus short jobs (ch. 9, fig. 9.2) |
+| `lab-syscall.txt` | 3 | Runs `systest`, the checker of the [system call lab](docs/lab-syscall.md) |
 
 A new demo is just a text file of shell commands. Lines starting with `#`
 are comments and show up in the log.
@@ -211,6 +213,7 @@ kernel/
   console.c       reads a line from the UART
   uart.c, sbi.c, printf.c, string.c
 include/syscall.h system call numbers and sysctl keys
+include/procinfo.h the structure of the lab's getprocinfo()
 lib/format.c      printf shared by the kernel and user programs
 user/             init, the shell and the programs, with a small libc
 tools/gantt.py    trace -> ASCII/HTML Gantt chart + metrics + equivalent OSTEP command
