@@ -76,17 +76,22 @@ void procinit(void)
 {
   for (int i = 0; i < NPROC; i++)
     procs[i].state = UNUSED;
+  bootlog("proc", "ch. 4", "%d slots at 0x%lx, kernel stacks %d x %d KB at 0x%lx",
+          NPROC, (uint64)procs, NPROC, KSTACK_SIZE / 1024, (uint64)kstacks);
 }
 
 // The first process: runs the "init" program.
 void userinit(void)
 {
+  int before = nfreepages;
   struct proc *p = allocproc();
   char *argv[] = { "init", 0 };
   if (!p || kexec(p, "init", argv) < 0)
     panic("userinit");
   initproc = p;
   make_runnable(p, ENQ_ARRIVE);
+  bootlog("proc", "ch. 4-5", "pid %d %s: page table 0x%lx, %d pages, entry 0x%lx, sp 0x%lx",
+          p->pid, p->name, (uint64)p->pagetable, before - nfreepages, p->tf.epc, p->tf.sp);
 }
 
 // p becomes ready and the policy queues it.

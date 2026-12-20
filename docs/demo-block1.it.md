@@ -47,6 +47,14 @@ Prima del prompt compaiono molte righe "Domain0", "Boot HART"…
 > Supervisor, e il kernel avvia i programmi in modalità User. Sono i tre livelli
 > di privilegio di RISC-V."
 
+Poi arrivano le righe `[boot]` di GlassOS, una per componente, ognuna con il
+suo capitolo di OSTEP.
+
+> *Cosa dire:* "Ogni riga è un pezzo del kernel che si avvia, e accanto c'è il
+> capitolo del libro che implementa: memoria (17-20), processi (4), scheduler
+> (7-9), trap e timer (6). L'ultima dice che da qui in poi il kernel vive nel
+> ciclo dello scheduler."
+
 **2. I processi (cap. 4).**
 
 ```text

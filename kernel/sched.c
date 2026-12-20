@@ -74,6 +74,17 @@ void sched_init(void)
 {
   policy = &rr_policy;
   policy->init();
+  char names[64];
+  int n = 0;
+  for (int i = 0; i < SP_COUNT; i++) {   // "fifo sjf stcf rr mlfq lottery"
+    const char *s = policies[i]->name;
+    while (*s)
+      names[n++] = *s++;
+    if (i < SP_COUNT - 1)
+      names[n++] = ' ';
+  }
+  names[n] = 0;
+  bootlog("sched", "ch. 7-9", "policy %s q=%d; plugins: %s", policy->name, sp.quantum, names);
 }
 
 // Switch policy on the fly: the queues are rebuilt from the ready processes.

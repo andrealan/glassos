@@ -46,7 +46,7 @@ this is why block 1 needs no locks.
 
 ```
 glassos/
-├── kernel/     the kernel (about 1950 lines of C and assembly)
+├── kernel/     the kernel (about 2050 lines of C and assembly)
 ├── user/       user programs and a small C library
 ├── include/    syscall.h: system call numbers, shared
 ├── lib/        format.c: the printf used by both the kernel and the programs
@@ -107,14 +107,18 @@ programs are embedded in the kernel:
  │  3. call main                                                            │
  └──────────────────────────────────────────────────────────────────────────┘
    ▼
- ┌─ kernel/main.c: main() ──────────────────────────────────────────────────┐
+ ┌─ kernel/main.c: main(hartid, dtb) ───────────────────────────────────────┐
  │  kprintf    "GlassOS - a glass-box operating system for OSTEP"           │
+ │  sbiinit()     sbi.c     OpenSBI version, hart, device tree              │
+ │  imageinfo()   main.c    sections of the kernel image                    │
+ │  uartinit()    uart.c    the UART is already set up by OpenSBI           │
  │  kinit()       kalloc.c  all free RAM into a free list of pages          │
  │  kvminit()     vm.c      kernel page table; turns on Sv39                │
  │  procinit()    proc.c    process table: all UNUSED                       │
  │  sched_init()  sched.c   initial policy: round robin, quantum 1          │
  │  trapinit()    trap.c    stvec = kernelvec (where to jump on traps)      │
  │  timerinit()   trap.c    first timer interrupt in 10 ms; enables it      │
+ │  progsinit()   exec.c    lists the programs embedded in the kernel       │
  │  userinit()    proc.c    creates process 1 and runs kexec("init")        │
  │  scheduler()   proc.c    infinite loop: never returns                    │
  └──────────────────────────────────────────────────────────────────────────┘
@@ -134,6 +138,50 @@ programs are embedded in the kernel:
 The first process is not born with `fork`: `userinit()` builds it by hand.
 On its first turn it starts from `forkret()`, the same place as every newly
 created child, which "returns" it to user mode as if it had just come back from a trap.
+
+### What you see at boot
+
+Each initialization function prints a `[boot]` line with the component's
+name, the OSTEP chapter it implements and the real values of this machine.
+This is the output after OpenSBI's lines (the OpenSBI version and the
+addresses depend on QEMU and on the build):
+
+```
+GlassOS - a glass-box operating system for OSTEP
+[boot] sbi      ch. 6     OpenSBI v1.3 in M-mode, SBI spec 1.0, hart 0, device tree 0x87e00000
+[boot] kernel   -         image 0x80200000-0x80277000, 476 KB: text 14, rodata 161, data 1, bss 292 KB
+[boot] kernel   ch. 6     S-mode, .bss cleared, boot stack stack0 (16 KB)
+[boot] uart     ch. 36    16550 at 0x10000000, polled, set up by OpenSBI
+[boot] kalloc   ch. 17    free list 0x80277000-0x88000000: 32137 pages of 4 KB (125 MB)
+[boot] vm       ch. 18-20 kernel page table 0x87fff000: devices 0-1 GB, RAM 2-3 GB (identity)
+[boot] vm       ch. 18-20 Sv39 on, satp 0x8000000000087fff; user space 0x40000000-0x80000000
+[boot] proc     ch. 4     32 slots at 0x8026e160, kernel stacks 32 x 8 KB at 0x8022e160
+[boot] sched    ch. 7-9   policy rr q=1; plugins: fifo sjf stcf rr mlfq lottery
+[boot] trap     ch. 6     stvec = kernelvec 0x80203260; uservec 0x802032c0, userret 0x80203342
+[boot] trap     ch. 6     14 system calls: number in a7, arguments in a0-a5
+[boot] timer    ch. 6     100 Hz, 1 tick = 10 ms = 100000 cycles at 10 MHz, via SBI
+[boot] exec     ch. 5     6 programs in .rodata: init sh job iojob cpu forkdemo
+[boot] proc     ch. 4-5   pid 1 init: page table 0x87ffd000, 10 pages, entry 0x40001000, sp 0x7fffffe0
+[boot] sched    ch. 6-7   scheduler loop: interrupts on only when idle
+```
+
+| Line | Function | What it says |
+|---|---|---|
+| `sbi` | `sbiinit` (`sbi.c`) | asks OpenSBI, through its "base" extension, for its version and implementation. `hart` and `device tree` are the values of `a0` and `a1` passed by OpenSBI to `_entry`, which reach `main` untouched |
+| `kernel` | `imageinfo` (`main.c`) | section sizes, from the symbols defined in `kernel.ld`. `rodata` is large because it holds the user programs |
+| `uart` | `uartinit` (`uart.c`) | the serial port needs no programming: the firmware already did it |
+| `kalloc` | `kinit` (`kalloc.c`) | the free list's range and the number of pages (§4.3) |
+| `vm` | `kvminit` (`vm.c`) | where the kernel table is (the first page `kalloc` hands out, the highest in RAM) and the value of `satp` (§4.4): the `8` at the top is Sv39 mode, the rest is the table's page number |
+| `proc` | `procinit` (`proc.c`) | the process table and the kernel stacks, both in `.bss` |
+| `sched` | `sched_init` (`sched.c`) | the initial policy and the available plugins |
+| `trap` | `trapinit` (`trap.c`) | the addresses of the three trap entry and exit points (§5) |
+| `timer` | `timerinit` (`trap.c`) | the tick frequency (§5.5) |
+| `exec` | `progsinit` (`exec.c`) | the programs `exec` can load |
+| `proc` | `userinit` (`proc.c`) | the first process and the 10 pages it uses (§4.5) |
+| `sched` | `main` | from here on the kernel lives in the scheduler loop |
+
+The full mapping between chapters and components is in the table in the
+[README](../README.md#ostep-chapters-and-glassos-components).
 
 Memory after boot, and how it gets there, is described in detail in §4.
 
@@ -160,16 +208,16 @@ Files involved:
 QEMU with `-m 128M` puts RAM from `0x80000000` to `0x88000000` (`PHYSTOP`).
 It loads `kernel.elf` at the addresses written in the ELF file, that is, the
 ones chosen by `kernel/kernel.ld`. The values below are from the current build
-(you get them with `nm build/kernel.elf`):
+(you can read them in the `[boot] kernel` line or with `nm build/kernel.elf`):
 
 | Addresses | Contents | Size |
 |---|---|---|
 | `0x80000000`-`0x8005ffff` | OpenSBI: firmware code and data, protected (see below) | 384 KB |
-| `0x80200000` | `.text`: kernel code, `_entry` first | 12 KB |
-| `0x80203000` | `.rodata`: kernel constants **and the user programs' ELF files** (`build/userprogs.S`), with the `progtab` table | 160 KB |
-| `0x8022b000` | `.data`: initialized global variables | < 1 KB |
-| `0x8022c000` | `.bss`: `kstacks` (32 stacks of 8 KB = 256 KB), `procs[32]`, `stack0` (16 KB) | 292 KB |
-| `0x80275000` = `end` | **start of free memory**, up to `PHYSTOP` | 32139 pages (125.5 MB) |
+| `0x80200000` | `.text`: kernel code, `_entry` first | 14 KB |
+| `0x80204000` | `.rodata`: kernel constants **and the user programs' ELF files** (`build/userprogs.S`), with the `progtab` table | 160 KB |
+| `0x8022d000` | `.data`: initialized global variables | < 1 KB |
+| `0x8022e000` | `.bss`: `kstacks` (32 stacks of 8 KB = 256 KB), `procs[32]`, `stack0` (16 KB) | 292 KB |
+| `0x80277000` = `end` | **start of free memory**, up to `PHYSTOP` | 32137 pages (125.5 MB) |
 
 At boot OpenSBI prints the regions it protects with PMP (Physical Memory
 Protection), for example:
@@ -226,7 +274,7 @@ static struct run *freelist;
 
 void kinit(void) {
   for (p = PGROUNDUP(end); p + PGSIZE <= PHYSTOP; p += PGSIZE)
-    kfree((void *)p);               // 32139 times
+    kfree((void *)p);               // 32137 times
 }
 ```
 
@@ -348,8 +396,8 @@ This is what `init`'s table looks like after `kexec`:
 ```
 
 10 pages in total: 4 for tables, 2 for the program, 4 for the stack. You can
-check it: at boot the kernel prints `memory: 32139 free pages`, and the `ps`
-command right after shows `free physical pages: 32117`. The difference, 22
+check it: at boot the `[boot] kalloc` line shows 32137 pages, and the `ps`
+command right after shows `free physical pages: 32115`. The difference, 22
 pages, is `kernel_pt` (1) + `init` (10) + `sh` (11: it also has a data page).
 
 ### 4.6 `fork` and freeing memory
@@ -657,8 +705,8 @@ Line counts are approximate. ★ = read these first.
 | File | Lines | Role | Key functions |
 |---|---|---|---|
 | `kernel/entry.S` | 23 | first code executed | `_entry` |
-| `kernel/main.c` | 16 | initialization sequence | `main` |
-| ★ `kernel/trap.c` | 116 | handling of system calls, timer and exceptions | `usertrap`, `usertrapret`, `kerneltrap`, `clockintr` |
+| `kernel/main.c` | 39 | initialization sequence | `main` |
+| ★ `kernel/trap.c` | 122 | handling of system calls, timer and exceptions | `usertrap`, `usertrapret`, `kerneltrap`, `clockintr` |
 | ★ `kernel/kernelvec.S` | 128 | saving and restoring registers on traps | `uservec`, `userret`, `kernelvec` |
 | `kernel/syscall.c` | 89 | system call table | `syscall`, `sys_exec`, `sys_write` |
 
@@ -667,11 +715,11 @@ Line counts are approximate. ★ = read these first.
 | File | Lines | Role | Key functions |
 |---|---|---|---|
 | ★ `kernel/proc.h` | 61 | `struct proc`, `trapframe`, `context` | |
-| ★ `kernel/proc.c` | 287 | process life cycle and scheduler loop | `scheduler`, `kfork`, `kexit`, `kwait`, `sleep`, `wakeup`, `yield` |
+| ★ `kernel/proc.c` | 292 | process life cycle and scheduler loop | `scheduler`, `kfork`, `kexit`, `kwait`, `sleep`, `wakeup`, `yield` |
 | ★ `kernel/swtch.S` | 35 | the context switch | `swtch` |
-| `kernel/exec.c` | 114 | ELF program loader | `kexec` |
+| `kernel/exec.c` | 127 | ELF program loader | `kexec` |
 | `kernel/sched.h` | 43 | policy interface | `struct sched_policy` |
-| `kernel/sched.c` | 162 | queues, policy switching, `sysctl` | `sched_ctl`, `q_push`, `q_pop` |
+| `kernel/sched.c` | 173 | queues, policy switching, `sysctl` | `sched_ctl`, `q_push`, `q_pop` |
 | `kernel/sched_fifo.c` | 13 | FIFO (ch. 7) | |
 | `kernel/sched_sjf.c` | 43 | SJF and STCF (ch. 7) | `pick`, `stcf_tick` |
 | `kernel/sched_rr.c` | 22 | round robin (ch. 7) | `tick` |
@@ -682,9 +730,9 @@ Line counts are approximate. ★ = read these first.
 
 | File | Lines | Role | Key functions |
 |---|---|---|---|
-| `kernel/kalloc.c` | 41 | physical page allocator with a free list | `kinit`, `kalloc`, `kfree` |
-| `kernel/vm.c` | 203 | Sv39 page tables and kernel/user copies | `walk`, `uvmcopy`, `uvmfree`, `copyin`, `copyout` |
-| `kernel/riscv.h` | 53 | control registers (CSRs) and PTE macros | |
+| `kernel/kalloc.c` | 43 | physical page allocator with a free list | `kinit`, `kalloc`, `kfree` |
+| `kernel/vm.c` | 205 | Sv39 page tables and kernel/user copies | `walk`, `uvmcopy`, `uvmfree`, `copyin`, `copyout` |
+| `kernel/riscv.h` | 54 | control registers (CSRs) and PTE macros | |
 
 ### Devices and support
 
@@ -846,7 +894,7 @@ computes response time, turnaround and wait time (ch. 7).
 11. Why is the first thing `usertrap` does to write `kernelvec` into `stvec`?
 12. User memory is mapped even while the kernel runs: why does `sys_write` use `copyin` instead of reading `buf` directly?
 13. After `csrw satp` in `kvminit` paging is on: why is the next instruction found, instead of causing a page fault?
-14. At boot there are 32139 free pages; with the shell at the prompt, 32117. Where does the difference come from?
+14. At boot there are 32137 free pages; with the shell at the prompt, 32115. Where does the difference come from?
 
 <details>
 <summary><b>Answers</b></summary>

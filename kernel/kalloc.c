@@ -26,6 +26,8 @@ void kinit(void)
 {
   for (uint64 p = PGROUNDUP((uint64)end); p + PGSIZE <= PHYSTOP; p += PGSIZE)
     kfree((void *)p);
+  bootlog("kalloc", "ch. 17", "free list 0x%lx-0x%lx: %d pages of 4 KB (%d MB)",
+          PGROUNDUP((uint64)end), PHYSTOP, nfreepages, nfreepages / 256);
 }
 
 // Return a zeroed page, or 0 if memory has run out.

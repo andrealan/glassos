@@ -47,6 +47,14 @@ Before the prompt, many lines appear: "Domain0", "Boot HART"…
 > Supervisor mode, and the kernel starts programs in User mode. These are the
 > three privilege levels of RISC-V."
 
+Then come GlassOS's own `[boot]` lines, one per component, each with its OSTEP
+chapter.
+
+> *What to say:* "Every line is a piece of the kernel starting up, and next to
+> it the chapter of the book it implements: memory (17-20), processes (4),
+> scheduler (7-9), traps and timer (6). The last one says that from now on the
+> kernel lives in the scheduler loop."
+
 **2. Processes (ch. 4).**
 
 ```text

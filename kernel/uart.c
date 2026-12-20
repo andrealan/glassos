@@ -8,6 +8,12 @@
 #define LSR_RX_READY  0x01
 #define LSR_TX_IDLE   0x20
 
+void uartinit(void)
+{
+  // OpenSBI has already set the baud rate and line format: nothing to program.
+  bootlog("uart", "ch. 36", "16550 at 0x%lx, polled, set up by OpenSBI", UART0);
+}
+
 void uart_putc(int c)
 {
   if (c == '\n')

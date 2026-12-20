@@ -19,6 +19,8 @@ void kvminit(void)
   kernel_pt[0] = PA2PTE(0) | PTE_V | PTE_R | PTE_W | PTE_A | PTE_D;
   kernel_pt[2] = PA2PTE(0x80000000UL) | PTE_V | PTE_R | PTE_W | PTE_X | PTE_A | PTE_D;
   kvmuse(kernel_pt);
+  bootlog("vm", "ch. 18-20", "kernel page table 0x%lx: devices 0-1 GB, RAM 2-3 GB (identity)", (uint64)kernel_pt);
+  bootlog("vm", "ch. 18-20", "Sv39 on, satp 0x%lx; user space 0x%lx-0x%lx", r_satp(), USER_BASE, USER_TOP);
 }
 
 void kvmuse(pagetable_t pt)

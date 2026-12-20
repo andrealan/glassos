@@ -26,6 +26,7 @@ static inline uint64 r_stval(void) { return CSR_READ(stval); }
 static inline void w_stvec(uint64 x) { CSR_WRITE(stvec, x); }
 static inline void w_sscratch(uint64 x) { CSR_WRITE(sscratch, x); }
 static inline void w_satp(uint64 x) { CSR_WRITE(satp, x); }
+static inline uint64 r_satp(void) { return CSR_READ(satp); }
 static inline uint64 r_time(void) { return CSR_READ(time); }
 
 static inline void sfence_vma(void) { asm volatile("sfence.vma zero, zero"); }

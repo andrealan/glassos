@@ -18,6 +18,7 @@ while the system is running.
 - [Comparison with the OSTEP simulators](#comparison-with-the-ostep-simulators)
 - [How block 1 works](#how-block-1-works)
 - [File map](#file-map)
+- [OSTEP chapters and GlassOS components](#ostep-chapters-and-glassos-components)
 - [Internals handout](docs/internals-block1.md): boot, memory initialization, limited direct execution, main files, data structures, review questions
 - [Next blocks](#next-blocks)
 
@@ -176,6 +177,10 @@ it has to ask the kernel.
    - turns on paging (`vm.c`);
    - programs the timer at 100 Hz, that is one interrupt every 10 ms;
    - creates the first process, `init`.
+
+   Each step prints a `[boot]` line with the component, the OSTEP chapter and
+   the real values (addresses, free pages, timer frequency...): see
+   [What you see at boot](docs/internals-block1.md#what-you-see-at-boot).
 4. From there it enters the scheduler loop and never leaves it.
 5. `init` creates the shell `sh`. You start everything else.
 
@@ -403,6 +408,57 @@ tools/gantt.py    trace -> ASCII/HTML Gantt chart + metrics + equivalent OSTEP c
 tools/run.sh      runs a demo in QEMU without interaction
 demos/            the demo scripts
 ```
+
+## OSTEP chapters and GlassOS components
+
+Each OSTEP chapter, the part of GlassOS that implements it, and how to see it.
+The **`[boot]` line** column names the line the component prints during boot,
+which also shows the chapter number (see [Boot messages](docs/internals-block1.md#what-you-see-at-boot)).
+
+### Implemented (block 1)
+
+| Ch. | Topic | GlassOS component (files) | `[boot]` line | How to see it | OSTEP homework |
+|---|---|---|---|---|---|
+| 2 | Introduction | the `cpu` program: a virtualized CPU shared by many programs | | `cpu A 3 & cpu B 3 & cpu C 3`, demo `virtualization.txt` | |
+| 4 | Processes | `struct proc` and states (`kernel/proc.h`), process table `procs[]` (`kernel/proc.c`) | `proc` | `ps`, `trace on` | `process-run.py` |
+| 5 | Process API | `kfork`, `kexit`, `kwait` (`kernel/proc.c`), `kexec` (`kernel/exec.c`), the shell (`user/sh.c`) | `exec`, `proc` | `forkdemo`, any shell command | `fork.py` |
+| 6 | Limited direct execution | `kernel/entry.S`, trap entry and exit (`kernel/kernelvec.S`, `kernel/trap.c`), system calls (`kernel/syscall.c`, `user/usys.S`), timer (`kernel/sbi.c`), context switch (`kernel/swtch.S`) | `sbi`, `kernel`, `trap`, `timer`, `sched` | `trace on` (RUN, PREEMPT events), `make qemu-gdb` | |
+| 7 | Scheduling | policy interface (`kernel/sched.h`, `kernel/sched.c`), `sched_fifo.c`, `sched_sjf.c` (SJF, STCF), `sched_rr.c`; metrics in `tools/gantt.py` | `sched` | `sched fifo` / `sjf` / `stcf` / `rr`, demos `fifo-sjf.txt`, `rr.txt` | `scheduler.py` |
+| 8 | MLFQ | `kernel/sched_mlfq.c` (the 5 rules, boost) | `sched` | `sched mlfq ...`, demo `mlfq.txt` | `mlfq.py` |
+| 9 | Lottery | `kernel/sched_lottery.c` | `sched` | `sched lottery ...`, demo `lottery.txt` | `lottery.py` |
+| 13 | Address spaces | user layout (`kernel/param.h`), `uvmcreate` (`kernel/vm.c`), loading segments and stack (`kernel/exec.c`) | `vm`, `proc` | the `pid 1 init` boot line | |
+| 17 | Free-space management | page free list (`kernel/kalloc.c`), 4 KB pages only | `kalloc` | free pages in `ps` | |
+| 18 | Paging | Sv39 page tables, `walk`, PTE bits (`kernel/vm.c`, `kernel/riscv.h`) | `vm` | `make qemu-gdb` | |
+| 19 | TLB | only the flush: `sfence.vma` in `kvmuse` (`kernel/vm.c`) at every switch | | | |
+| 20 | Smaller tables | 3-level tables, gigapages for the kernel (`kernel/vm.c`) | `vm` | | |
+| 36 | I/O devices | 16550 UART, polled (`kernel/uart.c`), console (`kernel/console.c`) | `uart` | | |
+
+### Planned (blocks 2-5)
+
+| Ch. | Topic | Block | Planned component | OSTEP homework |
+|---|---|---|---|---|
+| 10 | Multiprocessor scheduling | 3 | more CPUs, per-CPU queues | `multi.py` |
+| 14 | Memory API | 2 | `sbrk`, user `malloc` | |
+| 15 | Address translation | 2 | base & bounds mode | `relocation.py` |
+| 16 | Segmentation | 2 | segmentation mode (code, heap, stack) | `segmentation.py` |
+| 17 | Free-space management | 2 | `malloc` with first, best and worst fit, coalescing | `malloc.py` |
+| 18 | Paging | 2 | `vmmap`, translation events in the trace | `paging-linear-translate.py` |
+| 19 | TLB | 2 | software-managed TLB with miss counters | `tlb.c` |
+| 20 | Smaller tables | 2 | `ptstat`: linear vs multi-level table size | `paging-multilevel-translate.py` |
+| 21-22 | Swapping | 2 | demand paging, swap, FIFO / LRU / clock / random | `mem.c`, `paging-policy.py` |
+| 26-27 | Threads | 3 | `clone`, user threads, a shared counter without locks | `x86.py`, `threads-api` |
+| 28 | Locks | 3 | test-and-set, ticket, yield and sleeping locks | `x86.py` |
+| 29 | Lock-based data structures | 3 | exact and approximate counters, list, hash table | |
+| 30 | Condition variables | 3 | `cv_wait` / `cv_signal`, producer/consumer | `threads-cv` |
+| 31 | Semaphores | 3 | semaphores built on locks and CVs | `threads-sema` |
+| 32 | Concurrency bugs | 3 | deadlock detector on the lock-order graph | `threads-bugs` |
+| 36 | I/O devices | 4 | UART with interrupts, virtio-blk with DMA | |
+| 37 | Hard disk drives | 4 | seek and rotation model, FIFO / SSTF / SCAN | `disk.py` |
+| 38 | RAID | 4 | RAID 0 / 1 / 4 / 5, simulated disk failure | `raid.py` |
+| 39 | Files and directories | 5 | `open`, `read`, `write`, `link`, `unlink`, file descriptors | |
+| 40 | File system implementation | 5 | vsfs: superblock, bitmaps, inodes, `fsdump` | `vsfs.py` |
+| 41 | FFS | 5 | cylinder-group allocation | `ffs.py` |
+| 42 | Crash consistency | 5 | journaling, simulated crash, `fsck` | `fsck.py` |
 
 ## Next blocks
 

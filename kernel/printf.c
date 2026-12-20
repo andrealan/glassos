@@ -32,6 +32,18 @@ void trace(const char *fmt, ...)
   uart_putc('\n');
 }
 
+// One boot line: "[boot] <component> <OSTEP chapter> <message>".
+// Each component prints its own line from its init function.
+void bootlog(const char *who, const char *chapter, const char *fmt, ...)
+{
+  kprintf("[boot] %-8s %-9s ", who, chapter);
+  va_list ap;
+  va_start(ap, fmt);
+  vformat(out, 0, fmt, ap);
+  va_end(ap);
+  uart_putc('\n');
+}
+
 void panic(const char *s)
 {
   kprintf("\n*** PANIC: %s\n", s);

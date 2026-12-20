@@ -11,15 +11,18 @@ struct trapframe;
 void uart_putc(int c);
 void uart_puts(const char *s);
 int uart_getc(void);
+void uartinit(void);
 
 // printf.c
 extern int trace_enabled;
 void kprintf(const char *fmt, ...);
 void trace(const char *fmt, ...);
+void bootlog(const char *who, const char *chapter, const char *fmt, ...);
 void panic(const char *s) __attribute__((noreturn));
 
 // sbi.c
 void sbi_set_timer(uint64 t);
+void sbiinit(uint64 hartid, uint64 dtb);
 void sbi_shutdown(void) __attribute__((noreturn));
 
 // string.c
@@ -90,6 +93,7 @@ void console_poll(void);
 
 // sched.c
 void sched_init(void);
+void progsinit(void);
 long sched_ctl(int key, long a, long b);
 
 #endif

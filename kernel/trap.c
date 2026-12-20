@@ -3,6 +3,7 @@
 #include "riscv.h"
 #include "proc.h"
 #include "sched.h"
+#include "../include/syscall.h"
 
 uint64 ticks;
 
@@ -12,12 +13,17 @@ void userret(struct trapframe *tf) __attribute__((noreturn));
 void trapinit(void)
 {
   w_stvec((uint64)kernelvec);
+  bootlog("trap", "ch. 6", "stvec = kernelvec 0x%lx; uservec 0x%lx, userret 0x%lx",
+          (uint64)kernelvec, (uint64)uservec, (uint64)userret);
+  bootlog("trap", "ch. 6", "%d system calls: number in a7, arguments in a0-a5", SYS_COUNT);
 }
 
 void timerinit(void)
 {
   sbi_set_timer(r_time() + TIMEBASE / TICK_HZ);
   w_sie(r_sie() | SIE_STIE);
+  bootlog("timer", "ch. 6", "%d Hz, 1 tick = %d ms = %lu cycles at %lu MHz, via SBI",
+          TICK_HZ, 1000 / TICK_HZ, TIMEBASE / TICK_HZ, TIMEBASE / 1000000);
 }
 
 static const char *excname(uint64 scause)

@@ -21,6 +21,19 @@ static const struct progent *findprog(const char *name)
   return 0;
 }
 
+void progsinit(void)
+{
+  char names[96];
+  int n = 0, count = 0;
+  for (struct progent *e = progtab; e->name; e++, count++) {
+    for (const char *s = e->name; *s && n < (int)sizeof(names) - 2; s++)
+      names[n++] = *s;
+    names[n++] = ' ';
+  }
+  names[n > 0 ? n - 1 : 0] = 0;
+  bootlog("exec", "ch. 5", "%d programs in .rodata: %s", count, names);
+}
+
 int kexec(struct proc *p, const char *path, char **argv)
 {
   const struct progent *prog = findprog(path);

@@ -20,6 +20,7 @@ timer, context switch e cinque politiche di scheduling intercambiabili a caldo.
 - [Confronto con i simulatori di OSTEP](#confronto-con-i-simulatori-di-ostep)
 - [Come funziona il blocco 1](#come-funziona-il-blocco-1)
 - [Mappa dei file](#mappa-dei-file)
+- [Capitoli di OSTEP e componenti di GlassOS](#capitoli-di-ostep-e-componenti-di-glassos)
 - [Dispensa sugli internals](docs/internals-block1.it.md): avvio, inizializzazione della memoria, limited direct execution, file principali, strutture dati, domande di ripasso
 - [Prossimi blocchi](#prossimi-blocchi)
 
@@ -178,6 +179,10 @@ chiedere al kernel.
    - accende la paginazione (`vm.c`);
    - programma il timer a 100 Hz, cioè un interrupt ogni 10 ms;
    - crea il primo processo, `init`.
+
+   Ogni passo stampa una riga `[boot]` con il componente, il capitolo di OSTEP
+   e i valori reali (indirizzi, pagine libere, frequenza del timer...): vedi
+   [Che cosa si vede all'avvio](docs/internals-block1.it.md#che-cosa-si-vede-allavvio).
 4. Da lì entra nel ciclo dello scheduler e non ne esce più.
 5. `init` crea la shell `sh`. Tutto il resto lo lanci tu.
 
@@ -405,6 +410,57 @@ tools/gantt.py    traccia -> Gantt ASCII/HTML + metriche + comando OSTEP equival
 tools/run.sh      esegue una demo in QEMU senza interazione
 demos/            gli script delle demo
 ```
+
+## Capitoli di OSTEP e componenti di GlassOS
+
+Ogni capitolo di OSTEP, la parte di GlassOS che lo implementa e come osservarla.
+La colonna **riga `[boot]`** indica la riga che il componente stampa durante l'avvio,
+dove compare anche il numero del capitolo (vedi [I messaggi di avvio](docs/internals-block1.it.md#che-cosa-si-vede-allavvio)).
+
+### Già implementati (blocco 1)
+
+| Cap. | Argomento | Componente di GlassOS (file) | Riga `[boot]` | Come osservarlo | Homework OSTEP |
+|---|---|---|---|---|---|
+| 2 | Introduzione | il programma `cpu`: una CPU virtualizzata condivisa da più programmi | | `cpu A 3 & cpu B 3 & cpu C 3`, demo `virtualization.txt` | |
+| 4 | Processi | `struct proc` e stati (`kernel/proc.h`), tabella dei processi `procs[]` (`kernel/proc.c`) | `proc` | `ps`, `trace on` | `process-run.py` |
+| 5 | API dei processi | `kfork`, `kexit`, `kwait` (`kernel/proc.c`), `kexec` (`kernel/exec.c`), la shell (`user/sh.c`) | `exec`, `proc` | `forkdemo`, qualunque comando della shell | `fork.py` |
+| 6 | Limited direct execution | `kernel/entry.S`, ingresso e uscita dalle trap (`kernel/kernelvec.S`, `kernel/trap.c`), chiamate di sistema (`kernel/syscall.c`, `user/usys.S`), timer (`kernel/sbi.c`), context switch (`kernel/swtch.S`) | `sbi`, `kernel`, `trap`, `timer`, `sched` | `trace on` (eventi RUN, PREEMPT), `make qemu-gdb` | |
+| 7 | Scheduling | interfaccia delle politiche (`kernel/sched.h`, `kernel/sched.c`), `sched_fifo.c`, `sched_sjf.c` (SJF, STCF), `sched_rr.c`; metriche in `tools/gantt.py` | `sched` | `sched fifo` / `sjf` / `stcf` / `rr`, demo `fifo-sjf.txt`, `rr.txt` | `scheduler.py` |
+| 8 | MLFQ | `kernel/sched_mlfq.c` (le 5 regole, boost) | `sched` | `sched mlfq ...`, demo `mlfq.txt` | `mlfq.py` |
+| 9 | Lottery | `kernel/sched_lottery.c` | `sched` | `sched lottery ...`, demo `lottery.txt` | `lottery.py` |
+| 13 | Spazi di indirizzamento | layout dello spazio utente (`kernel/param.h`), `uvmcreate` (`kernel/vm.c`), caricamento di segmenti e stack (`kernel/exec.c`) | `vm`, `proc` | la riga di avvio `pid 1 init` | |
+| 17 | Gestione dello spazio libero | free list delle pagine (`kernel/kalloc.c`), solo pagine da 4 KB | `kalloc` | pagine libere in `ps` | |
+| 18 | Paginazione | tabelle Sv39, `walk`, bit delle PTE (`kernel/vm.c`, `kernel/riscv.h`) | `vm` | `make qemu-gdb` | |
+| 19 | TLB | solo lo svuotamento: `sfence.vma` in `kvmuse` (`kernel/vm.c`) a ogni cambio di processo | | | |
+| 20 | Tabelle più piccole | tabelle a 3 livelli, gigapagine per il kernel (`kernel/vm.c`) | `vm` | | |
+| 36 | Dispositivi di I/O | UART 16550 in polling (`kernel/uart.c`), console (`kernel/console.c`) | `uart` | | |
+
+### Previsti (blocchi 2-5)
+
+| Cap. | Argomento | Blocco | Componente previsto | Homework OSTEP |
+|---|---|---|---|---|
+| 10 | Scheduling multiprocessore | 3 | più CPU, code per CPU | `multi.py` |
+| 14 | API della memoria | 2 | `sbrk`, `malloc` utente | |
+| 15 | Traduzione degli indirizzi | 2 | modalità base & bounds | `relocation.py` |
+| 16 | Segmentazione | 2 | modalità segmentazione (codice, heap, stack) | `segmentation.py` |
+| 17 | Gestione dello spazio libero | 2 | `malloc` con first, best e worst fit, coalescing | `malloc.py` |
+| 18 | Paginazione | 2 | `vmmap`, eventi di traduzione nella traccia | `paging-linear-translate.py` |
+| 19 | TLB | 2 | TLB gestita dal software, con contatori dei miss | `tlb.c` |
+| 20 | Tabelle più piccole | 2 | `ptstat`: dimensione della tabella lineare e di quella multilivello | `paging-multilevel-translate.py` |
+| 21-22 | Swapping | 2 | paginazione su richiesta, swap, FIFO / LRU / clock / random | `mem.c`, `paging-policy.py` |
+| 26-27 | Thread | 3 | `clone`, thread utente, contatore condiviso senza lock | `x86.py`, `threads-api` |
+| 28 | Lock | 3 | lock test-and-set, ticket, con yield, che dormono | `x86.py` |
+| 29 | Strutture dati con lock | 3 | contatore preciso e approssimato, lista, hash table | |
+| 30 | Condition variable | 3 | `cv_wait` / `cv_signal`, produttore e consumatore | `threads-cv` |
+| 31 | Semafori | 3 | semafori costruiti su lock e CV | `threads-sema` |
+| 32 | Bug di concorrenza | 3 | rilevatore di deadlock sul grafo dell'ordine dei lock | `threads-bugs` |
+| 36 | Dispositivi di I/O | 4 | UART con interrupt, virtio-blk con DMA | |
+| 37 | Dischi | 4 | modello di seek e rotazione, FIFO / SSTF / SCAN | `disk.py` |
+| 38 | RAID | 4 | RAID 0 / 1 / 4 / 5, guasto simulato di un disco | `raid.py` |
+| 39 | File e directory | 5 | `open`, `read`, `write`, `link`, `unlink`, file descriptor | |
+| 40 | Implementazione del file system | 5 | vsfs: superblock, bitmap, inode, `fsdump` | `vsfs.py` |
+| 41 | FFS | 5 | allocazione per gruppi di cilindri | `ffs.py` |
+| 42 | Consistenza dopo un crash | 5 | journaling, crash simulato, `fsck` | `fsck.py` |
 
 ## Prossimi blocchi
 

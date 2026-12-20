@@ -16,6 +16,7 @@
 #define SYS_sysctl     12
 #define SYS_ps         13
 #define SYS_halt       14
+#define SYS_COUNT      14
 
 // Keys for sysctl(key, a, b): the kernel's "knobs".
 #define SC_POLICY   1   // a = policy (SP_*)
