@@ -19,7 +19,7 @@ while the system is running.
 - [How block 1 works](#how-block-1-works)
 - [File map](#file-map)
 - [OSTEP chapters and GlassOS components](#ostep-chapters-and-glassos-components)
-- [Internals handout](docs/internals-block1.md): boot, memory initialization, limited direct execution, main files, data structures, review questions
+- [Internals handout](docs/internals-block1.md): boot, memory initialization, limited direct execution, system calls, interrupts and the UART, main files, data structures, review questions
 - [Next blocks](#next-blocks)
 
 ## Requirements

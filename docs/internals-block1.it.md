@@ -7,6 +7,7 @@ Questa dispensa descrive come è fatto dentro il blocco 1 di GlassOS:
 - come avviene l'avvio, passo per passo;
 - come si inizializza la memoria e come nasce lo spazio di indirizzamento di un processo;
 - come è implementata la limited direct execution: trap, chiamate di sistema, timer;
+- quali chiamate di sistema e quali interrupt ci sono, e come funziona la UART;
 - quali sono i file principali e le strutture dati;
 - come funzionano i percorsi fondamentali: chiamata di sistema, timer, context switch, `fork`/`exec`/`wait`.
 
@@ -661,7 +662,7 @@ Il processo A viene interrotto dal timer e la CPU passa al processo B:
 
 Ci sono due salvataggi di registri, come in OSTEP: il **trapframe** (registri
 utente, salvati da `uservec`) e il **context** (registri del kernel, salvati
-da `swtch`). Vedi la tabella nel §7.
+da `swtch`). Vedi la tabella nel §8.
 
 ### 5.7 Le eccezioni: la protezione in azione
 
@@ -699,7 +700,187 @@ bug del kernel e produce un `panic`), ripristina e fa `sret`.
 
 ---
 
-## 6. I file principali
+## 6. Chiamate di sistema, interrupt e console
+
+Il §5 spiega il **meccanismo** con cui un programma entra nel kernel. Questa
+sezione elenca **che cosa** può chiedere (le chiamate di sistema), **quali
+eventi** interrompono la CPU (gli interrupt) e come funziona l'unico
+dispositivo di GlassOS, la UART.
+
+### 6.1 Le 14 chiamate di sistema
+
+I numeri sono in `include/syscall.h` (condiviso da kernel e programmi), le
+funzioni utente in `user/usys.S` (una per chiamata: `li a7, N; ecall; ret`), i
+prototipi in `user/user.h`. Lo smistamento è lo `switch` di `syscall()` in
+`kernel/syscall.c`.
+
+| N. | Chiamata (lato utente) | Nel kernel | Che cosa fa | OSTEP |
+|---|---|---|---|---|
+| 1 | `exit(status)` | `kexit` | termina il processo: diventa ZOMBIE e sveglia il padre. Non ritorna | cap. 5 |
+| 2 | `fork()` | `kfork` | copia memoria e registri; 0 al figlio, pid del figlio al padre | cap. 5 |
+| 3 | `wait(&status)` | `kwait` | aspetta un figlio ZOMBIE, ne copia il codice di uscita e ne libera la memoria | cap. 5 |
+| 4 | `exec(nome, argv)` | `sys_exec` → `kexec` | sostituisce la memoria con un programma di `progtab`; copia gli argomenti con `copyinstr` | cap. 5 |
+| 5 | `getpid()` | `p->pid` | il pid del processo | cap. 4 |
+| 6 | `write(fd, buf, n)` | `sys_write` | solo fd 1 e 2: copia `buf` a blocchi di 128 byte con `copyin` e lo manda alla UART | cap. 6 |
+| 7 | `read(fd, buf, n)` | `console_read` | solo fd 0: si blocca finché non c'è una riga intera, poi la copia con `copyout` | cap. 6 |
+| 8 | `sleep(n)` | `sys_sleep` | si blocca per `n` tick (stato SLEEPING) | cap. 4 |
+| 9 | `uptime()` | `ticks` | i tick trascorsi dall'avvio | |
+| 10 | `yield()` | `yield` | cede volontariamente la CPU (evento YIELD) | cap. 6 |
+| 11 | `getruntime()` | `p->runtime` | i tick di CPU usati dal processo | cap. 7 |
+| 12 | `sysctl(chiave, a, b)` | `sched_ctl` | le "manopole" dello scheduler e della traccia (§6.2) | cap. 7-9 |
+| 13 | `ps()` | `procdump` | stampa la tabella dei processi e le pagine libere | |
+| 14 | `halt()` | `sbi_shutdown` | spegne la macchina con l'estensione SRST di OpenSBI; QEMU termina | |
+
+Regole comuni:
+- il numero va in `a7`, gli argomenti in `a0`-`a5`, il risultato torna in `a0`;
+- -1 indica un errore (puntatore non valido, fd non supportato, programma inesistente);
+- un numero sconosciuto non manda in crash il kernel: stampa
+  `unknown system call` e restituisce -1;
+- gli indirizzi passati dal programma non vengono mai usati come puntatori:
+  passano sempre da `copyin`, `copyout` o `copyinstr` (§4.7).
+
+Mancano tutte le chiamate legate ai file (`open`, `close`, `dup`, `pipe`,
+`link`, `unlink`...), oltre a `kill` e `sbrk`: non c'è ancora un file system né
+memoria dinamica. Arriveranno con i blocchi 2 (`sbrk`), 3 (`clone`, lock) e
+5 (file).
+
+### 6.2 `sysctl`: una chiamata, molte manopole
+
+Invece di aggiungere una chiamata di sistema per ogni parametro, GlassOS ne usa
+una sola con una chiave (`SC_*` in `include/syscall.h`). I comandi `sched`,
+`trace` e la sintassi `t=300 job ...` della shell passano tutti da qui.
+
+| Chiave | Argomenti | Effetto |
+|---|---|---|
+| `SC_POLICY` | `a` = politica (`SP_FIFO` ... `SP_LOTTERY`) | cambia politica; le code si ricostruiscono |
+| `SC_QUANTUM` | `a` = tick | quanto di tempo (RR, MLFQ, lottery) |
+| `SC_ALLOT` | `a` = quanti | allotment di MLFQ per livello |
+| `SC_BOOST` | `a` = tick (0 = mai) | periodo del boost di MLFQ |
+| `SC_LEVELS` | `a` = numero | code di MLFQ |
+| `SC_STAY` | `a` = 0 o 1 | 1 = vecchia regola 4 di MLFQ, "imbrogliabile" |
+| `SC_SEED` | `a` = seme | generatore casuale della lottery |
+| `SC_TICKETS` | `a` = pid, `b` = biglietti | biglietti della lottery |
+| `SC_HINT` | `a` = pid, `b` = durata | l'"oracolo" di SJF e STCF |
+| `SC_BURST` | `a` = tick | burst dichiarato dal processo (§5.5, fine del job sul tick) |
+| `SC_GATE` | `a` = 0 o 1 | il cancello della shell: trattiene i nuovi processi (HELD) |
+| `SC_TRACE` | `a` = 0 o 1 | accende o spegne le righe `@` |
+| `SC_SHOW` | | stampa la configurazione dello scheduler |
+
+### 6.3 Come si aggiunge una chiamata di sistema
+
+Quattro file, per esempio per `getppid()`:
+
+1. `include/syscall.h`: `#define SYS_getppid 15` e `SYS_COUNT` a 15;
+2. `user/usys.S`: `SYSCALL(getppid)`;
+3. `user/user.h`: `int getppid(void);`
+4. `kernel/syscall.c`: `case SYS_getppid: r = p->parent ? p->parent->pid : 0; break;`
+
+Il Makefile ricompila tutto; la riga `[boot] trap` mostrerà 15 chiamate.
+
+### 6.4 Le sorgenti di interrupt
+
+RISC-V prevede tre tipi di interrupt per la modalità S. GlassOS ne abilita
+**uno solo**: in `timerinit()` accende soltanto il bit `STIE` di `sie`.
+
+| Tipo | `scause` | In GlassOS |
+|---|---|---|
+| **Timer** (STI) | interrupt, codice 5 | **sì**: 100 al secondo (1 tick = 10 ms), richiesti a OpenSBI con `sbi_set_timer` |
+| Software (SSI) | interrupt, codice 1 | no: serve a far comunicare le CPU, arriverà con il multicore (blocco 3) |
+| Esterni (SEI), dai dispositivi tramite il controller PLIC | interrupt, codice 9 | no: la UART lavora in polling; gli interrupt dei dispositivi sono previsti nel blocco 4 |
+
+Le altre trap sono **eccezioni**, causate dall'istruzione in esecuzione:
+
+| `scause` | Eccezione | Che cosa fa GlassOS |
+|---|---|---|
+| 8 | `ecall` dalla modalità U | chiamata di sistema (§5.4) |
+| 2 | istruzione illegale | termina il processo (§5.7) |
+| 12, 13, 15 | page fault in esecuzione, lettura, scrittura | termina il processo (§5.7) |
+| qualunque | eccezione dentro il kernel | `panic` |
+
+L'interrupt del timer può arrivare solo in due punti: mentre gira un programma
+utente (`uservec` → `usertrap`) o nel ciclo idle dello scheduler
+(`kernelvec` → `kerneltrap`). Nel resto del kernel gli interrupt sono spenti
+(§5.5). `uptime()` conta i tick dall'avvio, `getruntime()` quelli in cui il
+processo era in esecuzione.
+
+### 6.5 La UART: l'unico dispositivo
+
+```
+[boot] uart     ch. 36    16550 at 0x10000000, polled, set up by OpenSBI
+```
+
+La UART (Universal Asynchronous Receiver-Transmitter) è una porta seriale: è il
+canale da cui passa tutto quello che vedi e scrivi.
+
+**Perché la UART.**
+- È il dispositivo più semplice: la 16550 della macchina `virt` di QEMU si
+  usa con tre registri a indirizzi fissi, e `kernel/uart.c` è una trentina di
+  righe. Uno schermo e una tastiera veri richiederebbero un driver per il
+  framebuffer, i font, il protocollo della tastiera.
+- QEMU con `-nographic` (nel Makefile) collega la UART a stdin e stdout del
+  terminale: scrivi nel terminale ed è come digitare su una tastiera collegata
+  alla seriale. Per questo `tools/run.sh` può mandare i comandi delle demo in
+  pipe e salvarne l'output.
+- È già pronta: OpenSBI la usa per il suo banner, quindi velocità e formato
+  sono impostati. `uartinit()` non programma niente.
+- Anche i sistemi veri hanno una console seriale (in Linux `console=ttyS0`),
+  perché funziona prima di qualunque altro driver.
+
+**I registri usati** (`UART0` = `0x10000000`, mappato dalla voce 0 della
+tabella del kernel, §4.4):
+
+| Registro | Offset | Uso |
+|---|---|---|
+| `THR` (Transmit Holding Register) | 0, in scrittura | il byte da trasmettere |
+| `RHR` (Receive Holding Register) | 0, in lettura | il byte ricevuto |
+| `LSR` (Line Status Register) | 5 | bit 0 = è arrivato un byte; bit 5 = si può trasmettere |
+
+**Polling, non interrupt.** Il driver controlla `LSR` in un ciclo:
+`uart_putc` aspetta che il bit 5 sia a 1 e poi scrive `THR` (convertendo
+`\n` in `\r\n` per il terminale); `uart_getc` restituisce `RHR` se il bit 0 è
+a 1, altrimenti -1. Usare gli interrupt richiederebbe di programmare il PLIC,
+un gestore per l'interrupt della UART e un buffer: è il materiale del
+capitolo 36 (polling contro interrupt), lasciato al blocco 4.
+
+**Il viaggio di un carattere in uscita** (`printf` in un programma):
+
+```
+ U  printf → write(1, buf, n) → ecall
+ S  sys_write: copyin a blocchi di 128 byte → uart_putc per ogni byte
+    uart_putc: aspetta LSR bit 5 → scrive THR
+ QEMU  il byte appare sul terminale
+```
+
+Anche il kernel scrive sulla UART con `kprintf`: messaggi `[boot]`, righe
+`@` della traccia, `ps`, `panic`.
+
+**Il viaggio di un carattere in ingresso** (`kernel/console.c`):
+
+```
+ QEMU   premi un tasto: il byte entra nella coda di ricezione della UART
+        (ci resta finché qualcuno non lo legge)
+ U      la shell chiama read(0, buf, n)
+ S      console_read: nessuna riga pronta → reader_waiting = 1, sleep
+ S      a ogni tick, clockintr → console_poll():
+          c'è qualcuno in attesa? sì → legge RHR finché ci sono byte:
+            eco del carattere sul terminale, gestione del backspace,
+            aggiunta al buffer della riga (128 caratteri)
+          arrivato '\n' → riga pronta → wakeup
+ S      console_read si risveglia → copyout della riga nel buffer della shell
+ U      read restituisce il numero di byte
+```
+
+Due conseguenze da notare:
+- l'eco e la lettura avvengono al tick, quindi con un ritardo di al massimo
+  10 ms, che a mano non si nota;
+- `console_poll` legge la UART **solo se qualcuno aspetta input**. Mentre un
+  job è in esecuzione, i comandi scritti in anticipo restano nella coda della
+  UART e la shell li riceve quando torna a chiedere una riga. Così le demo
+  possono mandare tutti i comandi insieme.
+
+---
+
+## 7. I file principali
 
 Le righe indicano la dimensione approssimativa. ★ = da leggere per primi.
 
@@ -761,7 +942,7 @@ Le righe indicano la dimensione approssimativa. ★ = da leggere per primi.
 
 ---
 
-## 7. Le strutture dati
+## 8. Le strutture dati
 
 ### `struct proc` (`kernel/proc.h`)
 
@@ -823,11 +1004,11 @@ un "plugin" in un suo file.
 
 ---
 
-## 8. I percorsi fondamentali
+## 9. I percorsi fondamentali
 
 La chiamata di sistema e l'interrupt del timer sono descritti passo per passo nel §5.
 
-### 8.1 Context switch
+### 9.1 Context switch
 
 ```
  processo A (nel kernel)          scheduler (stack0)                processo B
@@ -846,7 +1027,7 @@ La chiamata di sistema e l'interrupt del timer sono descritti passo per passo ne
 e fa `ret`. Siccome `ra` e `sp` sono cambiati, quel `ret` continua nel codice
 dell'altro processo.
 
-### 8.2 `fork`, `exec`, `exit`, `wait`
+### 9.2 `fork`, `exec`, `exit`, `wait`
 
 ```
  kfork()   allocproc() → nuova struct proc, pid, stack del kernel, tabella vuota
@@ -864,7 +1045,7 @@ dell'altro processo.
            (la memoria si libera qui: chi esce sta ancora usando la sua tabella)
 ```
 
-### 8.3 Come si osserva tutto: la traccia
+### 9.3 Come si osserva tutto: la traccia
 
 Con `trace on`, il kernel chiama `trace()` in ogni punto di decisione e stampa
 righe come `@ t=48 cpu=0 RUN pid=4 level=0`. `tools/gantt.py` le legge, ricostruisce
@@ -882,7 +1063,7 @@ calcola tempo di risposta, turnaround e attesa (cap. 7).
 
 ---
 
-## 9. Domande di ripasso
+## 10. Domande di ripasso
 
 1. Perché il kernel viene collegato all'indirizzo `0x80200000` e non a `0x80000000`?
 2. Che cosa succederebbe se `_entry` non azzerasse la `.bss`?
@@ -898,6 +1079,9 @@ calcola tempo di risposta, turnaround e attesa (cap. 7).
 12. La memoria dell'utente è mappata anche mentre gira il kernel: perché `sys_write` usa `copyin` invece di leggere direttamente `buf`?
 13. Dopo `csrw satp` in `kvminit` la paginazione è attiva: perché l'istruzione successiva viene trovata, invece di causare una page fault?
 14. All'avvio ci sono 32137 pagine libere, con la shell al prompt 32115. Da dove viene la differenza?
+15. Che cosa succede se un programma esegue `ecall` con `a7` = 99?
+16. Perché `console_poll` legge la UART solo quando qualcuno è in attesa di input?
+17. Quali interrupt sono abilitati in GlassOS? Come arriva al kernel un tasto premuto?
 
 <details>
 <summary><b>Soluzioni</b></summary>
@@ -955,5 +1139,16 @@ calcola tempo di risposta, turnaround e attesa (cap. 7).
     costanti, 4 di stack); 11 per `sh` (le stesse più una pagina di dati).
     La copia di `init` fatta da `fork` per creare la shell è stata liberata
     da `exec("sh")`.
+15. `syscall()` non trova il numero nello `switch`: stampa
+    `unknown system call`, mette -1 in `tf->a0` e il programma continua.
+    Il kernel non si fida mai dei valori che arrivano dal programma.
+16. Così i caratteri scritti mentre gira un job restano nella coda della UART
+    e arrivano alla shell nell'ordine giusto quando chiede la riga
+    successiva. Se il kernel li leggesse sempre, dovrebbe conservarli in un
+    buffer suo e farne l'eco nel mezzo dell'output del job.
+17. Solo l'interrupt del timer (bit `STIE` di `sie`). Un tasto non genera
+    interrupt: il byte resta nella UART finché `console_poll`, chiamata da
+    `clockintr` a ogni tick, non lo legge da `RHR`. È polling, con un ritardo
+    massimo di 10 ms.
 
 </details>
