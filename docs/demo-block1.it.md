@@ -179,7 +179,7 @@ Stesso carico, ma con `boost=20`.
 > degli homework di OSTEP: sotto ogni diagramma c'è il comando per verificarlo."
 
 Per chi vuole approfondire: il README spiega il codice, e la
-[dispensa sugli internals](internals-block1.it.md) descrive l'avvio e i file principali.
+[dispensa sugli internals](internals-block1.it.md) spiega come funziona tutto dentro, sezione per sezione, nell'ordine di OSTEP.
 L'ordine di lettura consigliato parte da `kernel/proc.h` e `kernel/trap.c`.
 
 ## Se qualcosa va storto

@@ -19,7 +19,7 @@ while the system is running.
 - [How block 1 works](#how-block-1-works)
 - [File map](#file-map)
 - [OSTEP chapters and GlassOS components](#ostep-chapters-and-glassos-components)
-- [Internals handout](docs/internals-block1.md): boot, memory initialization, limited direct execution, system calls, interrupts and the UART, main files, data structures, review questions
+- [Internals handout](docs/internals-block1.md): how block 1 works inside, following OSTEP's order: boot, processes, limited direct execution, scheduling, memory, system calls and the UART; each section with review questions and answers, plus file map, data structures and glossary
 - [Next blocks](#next-blocks)
 
 ## Requirements
@@ -145,10 +145,7 @@ the trend (unfairness approaching 1 with long jobs), not individual ticks.
 ## How block 1 works
 
 Block 1 covers the first part of OSTEP, **CPU virtualization** (chapters 4-9).
-The explanation follows four questions: who runs what, how a process lives,
-what happens on every tick, and how to observe all of it.
-
-### 1. The three privilege levels
+In short:
 
 ```
 ┌─────────────────────────────────────────┐
@@ -162,222 +159,34 @@ what happens on every tick, and how to observe all of it.
 └─────────────────────────────────────────┘
 ```
 
-The RISC-V processor has three modes: Machine, Supervisor and User. They are
-the "user mode" and "kernel mode" of chapter 6, plus a firmware level
-underneath. A program in U-mode cannot touch the hardware: for anything at all
-it has to ask the kernel.
+- **Boot.** OpenSBI jumps to the kernel at `0x80200000`; `main()` initializes
+  the components one by one, each printing a `[boot]` line with its OSTEP
+  chapter, then creates `init`, which starts the shell.
+- **Processes** (ch. 4-5). A process is a `struct proc` in a table of 32;
+  `fork`, `exec`, `exit` and `wait` work as in Unix, and the shell is built on them.
+- **Limited direct execution** (ch. 6). Programs run in U-mode directly on the
+  CPU; system calls, the 100 Hz timer and errors bring the CPU back to the
+  kernel through a trap, and `swtch` switches processes.
+- **Scheduling** (ch. 7-9). The policy is a plugin with five functions; FIFO,
+  SJF, STCF, RR, MLFQ and lottery can be swapped while the system runs.
+- **Observing.** With `trace on` every kernel decision prints a line;
+  `tools/gantt.py` turns the trace into a Gantt chart and the chapter 7 metrics.
+- **Memory** (ch. 13, 17-20) is minimal for now: a free list of pages and one
+  Sv39 page table per process. Block 2 will expand it.
 
-**Boot** (`kernel/entry.S`, `kernel/main.c`):
+All the details, with the code, real addresses, diagrams and review questions,
+are in the [internals handout](docs/internals-block1.md):
+[boot](docs/internals-block1.md#2-boot) ·
+[processes](docs/internals-block1.md#3-processes-ch-4-5) ·
+[limited direct execution](docs/internals-block1.md#4-limited-direct-execution-ch-6) ·
+[scheduling](docs/internals-block1.md#5-scheduling-ch-7-9) ·
+[memory](docs/internals-block1.md#6-memory-ch-13-17-20) ·
+[system calls and UART](docs/internals-block1.md#7-system-calls-interrupts-and-the-uart-ch-6-36).
 
-1. OpenSBI jumps to `0x80200000`, where `_entry` lives. The "Domain0",
-   "Boot HART"… lines you see at power-on are OpenSBI introducing itself.
-2. `_entry` clears uninitialized memory, sets up a stack and calls `main()`.
-3. `main()`:
-   - puts all free RAM on a list of pages (`kalloc.c`);
-   - turns on paging (`vm.c`);
-   - programs the timer at 100 Hz, that is one interrupt every 10 ms;
-   - creates the first process, `init`.
-
-   Each step prints a `[boot]` line with the component, the OSTEP chapter and
-   the real values (addresses, free pages, timer frequency...): see
-   [What you see at boot](docs/internals-block1.md#what-you-see-at-boot).
-4. From there it enters the scheduler loop and never leaves it.
-5. `init` creates the shell `sh`. You start everything else.
-
-### 2. The process (chapters 4-5)
-
-A process is a `struct proc` (`kernel/proc.h`). It contains:
-
-- **pid**, name, parent;
-- **state**;
-- **pagetable**: its private memory;
-- **trapframe**: the program's registers, saved when it enters the kernel;
-- **context**: the kernel's registers, saved when it gives up the CPU;
-- **statistics**: arrival, first run, end, CPU used. They feed the chapter 7 metrics;
-- **policy fields**: MLFQ level, tickets, declared length.
-
-The states are those of figure 4.2 in the book, with two additions:
-
-```
-           fork()                     the scheduler picks it
- [HELD] ─────────────► [RUNNABLE] ───────────────────────► [RUNNING]
-                          ▲   ▲   ◄─────────────────────────   │  │
-                          │   │     tick: the policy            │  │
-                          │   │     takes the CPU away          │  │
-                          │   └──── wakeup ◄── [SLEEPING] ◄─────┘  │  sleep / wait / read
-                          │                                        │
-                                                   exit()  ──► [ZOMBIE] ──► the parent's wait() frees it
-```
-
-- **HELD** is the shell's "gate". With `job 30 & job 5 & job 5` the shell
-  creates the three processes while holding them back, then releases them all
-  at once, on the next tick boundary. They therefore arrive in the same tick,
-  as in the simulators, where every job starts at t=0. Without the gate, the
-  timer could start the first job before the second one exists; releasing
-  mid-tick would charge the first job a whole tick of CPU for a fraction of one.
-- **ZOMBIE**: the process has finished, but its parent has not yet collected
-  its exit status with `wait()`.
-
-**The four calls of chapter 5** (`proc.c`, `exec.c`):
-
-- `fork()` copies the parent's memory page by page, and its registers. It
-  returns 0 to the child and the child's pid to the parent.
-- `exec()` throws the memory away and loads a new program (an ELF file), with
-  its arguments on the stack. There is no file system yet: user programs are
-  embedded in the kernel image (see `build/userprogs.S`).
-- `exit()` turns the process into a zombie and wakes its parent.
-- `wait()` waits for a zombie child and frees its memory.
-
-With these four ingredients the shell (`user/sh.c`, function `runline`) works
-like the Unix shell described in chapter 5.
-
-### 3. Limited direct execution (chapter 6)
-
-This is the heart of the block. The user program runs **directly** on the
-CPU, at full speed. The kernel gets control back in only two cases.
-
-**Case A: the program asks for something (a system call).** For example `write(1, "hello", 5)`:
-
-```
- user:   li a7, SYS_write ; ecall            (user/usys.S)
-            │  the processor switches to S-mode and jumps to uservec
- kernel: uservec      saves the 31 registers in the trapframe  (kernelvec.S)
-         usertrap     works out the reason: an ecall            (trap.c)
-         syscall      reads a7 and calls sys_write             (syscall.c)
-         usertrapret  prepares the return
-         userret      reloads the registers ; sret             (kernelvec.S)
-            │  the processor returns to U-mode, at the instruction after ecall
- user:   continues, with the result in a0
-```
-
-**Case B: the program will not give up the CPU (timer interrupt).** A `job`
-only computes and would never call the kernel. Every 10 ms the timer
-interrupts it along the same path, but for a different reason:
-
-```
-usertrap → clockintr()       ticks++, wake sleepers, MLFQ boost if due
-         → p->runtime++       CPU accounting
-         → policy->tick(p)    THE POLICY DECIDES: take the CPU away? (1 = yes)
-         → yield()            if yes: put p back in the queue and return to the scheduler
-```
-
-This is the book's "cooperative versus non-cooperative" approach. Without the
-timer, `job 1000` would keep the CPU forever.
-
-**The context switch** (`kernel/swtch.S`, `scheduler()` in `kernel/proc.c`):
-
-```c
-for (;;) {
-    p = policy->pick();               // whose turn is it?
-    if (!p) { wfi(); continue; }      // nobody: sleep until the next interrupt
-    p->state = RUNNING;
-    kvmuse(p->pagetable);             // switch to p's memory
-    swtch(&cpu.ctx, &p->ctx);         // save the scheduler's registers, load p's
-    // ...we come back here when p gives up the CPU
-}
-```
-
-`swtch` is 29 assembly instructions: it saves 14 registers, loads 14 others
-and executes `ret`. That `ret` "returns" into another process's code: that is
-the whole trick behind figure 6.3.
-
-**One CPU, non-interruptible kernel.** The kernel runs with interrupts off,
-except in the scheduler's idle loop, so it needs no locks. This is on purpose:
-in block 3 more CPUs are turned on and we see what breaks.
-
-### 4. Policies are plugins (chapters 7-9)
-
-The scheduler loop knows nothing about FIFO or MLFQ: it delegates everything to
-a `struct sched_policy` (`kernel/sched.h`):
-
-```c
-struct sched_policy {
-  const char *name;
-  void (*init)(void);                          // empty the queues
-  void (*enqueue)(struct proc *p, int why);    // p becomes ready
-  struct proc *(*pick)(void);                  // choose the next one
-  int (*tick)(struct proc *cur);               // on every tick: 1 = take the CPU from cur
-  void (*global_tick)(void);                   // optional (e.g. MLFQ boost)
-};
-```
-
-Each policy lives in its own short file:
-
-| File | Lines | The idea in one sentence |
-|---|---|---|
-| `sched_fifo.c` | 13 | one queue; `tick` always returns 0, so nobody is ever interrupted |
-| `sched_sjf.c` | 43 | `pick` chooses the shortest job; STCF also checks on every tick whether a shorter job is waiting |
-| `sched_rr.c` | 22 | `tick` counts the quantum; when it runs out, the job goes to the back of the queue |
-| `sched_mlfq.c` | 90 | the five rules of chapter 8, one block of code each, with comments |
-| `sched_lottery.c` | 56 | add up the tickets, draw a number, walk the queue until the winner |
-
-`sched mlfq q=2 ...` switches policy **while the system is running**: the
-queues are rebuilt from the ready processes.
-
-Two design choices worth knowing:
-
-- **The oracle.** SJF needs to know how long each job is, but a real operating
-  system cannot know that (the book says so in chapter 7). Here the shell
-  tells it, by reading `30` from `job 30`.
-- **Declared bursts.** `job 30` tells the kernel "I am about to use 30 ticks"
-  (`sysctl(SC_BURST)`). If the job finishes exactly on a tick, the kernel does
-  not take the CPU away a moment before it calls `exit`. Without this, RR with
-  quantum 1 would give an average turnaround of 60 instead of 59.
-
-**Exercise:** add stride scheduling (chapter 9.6) as a sixth policy. You need a
-file `kernel/sched_stride.c`, an entry in `policies[]` in `kernel/sched.c`, one
-in `polnames[]` in `user/sh.c`, and the constant `SP_STRIDE` in
-`include/syscall.h`.
-
-### 5. How to observe everything
-
-With `trace on`, every kernel decision prints a line. This is a real excerpt
-from `sched sjf` followed by `job 30 & job 5 & job 5`:
-
-```
-@ t=3 cpu=0 BATCH n=3                        the shell opens the gate
-@ t=3 cpu=0 ARRIVE pid=3 name=sh tickets=100  the three jobs arrive (they have
-@ t=3 cpu=0 ARRIVE pid=4 name=sh tickets=100  not called exec yet, so they
-@ t=3 cpu=0 ARRIVE pid=5 name=sh tickets=100  are still called "sh")
-@ t=3 cpu=0 BLOCK pid=2 why=wait             the shell waits for its children
-@ t=3 cpu=0 RUN pid=4 level=0                SJF picks pid 4, one of the 5-tick jobs
-@ t=3 cpu=0 EXEC pid=4 name=job args=5
-@ t=8 cpu=0 EXIT pid=4 status=0 runtime=5    done after 5 ticks of CPU
-@ t=8 cpu=0 WAKE pid=2
-@ t=8 cpu=0 RUN pid=5 level=0                the other 5-tick job
-@ t=8 cpu=0 EXEC pid=5 name=job args=5
-@ t=13 cpu=0 EXIT pid=5 status=0 runtime=5
-@ t=13 cpu=0 RUN pid=3 level=0               finally the 30-tick job
-@ t=13 cpu=0 EXEC pid=3 name=job args=30
-```
-
-Possible events: `POLICY`, `BATCH`, `SPAWN`, `ARRIVE`, `EXEC`, `RUN`,
-`PREEMPT`, `YIELD`, `BLOCK`, `WAKE`, `EXIT`, `PRIO`, `BOOST`, `LOTTERY`.
-The `cpu` field is already there for block 3, when there will be more than one CPU.
-
-`tools/gantt.py` reads these lines and rebuilds, for each job, the intervals
-in which it was running, ready or blocked. From those it draws the Gantt chart
-and computes response, turnaround and wait time with the chapter 7 formulas.
-Every number in the chart therefore comes from a real kernel event, not from a model.
-
-### Memory, minimal for now
-
-Each process has its own Sv39 page table, but only because `fork` needs one:
-
-- the kernel is mapped into every process without the U bit, so the program cannot touch it;
-- user memory lives in the second gigabyte (code from `0x40001000`, stack below `0x80000000`);
-- accessing an unmapped address kills the process with a "page fault".
-
-Block 2 will make all of this observable and teachable (lectures 4-9).
-
-### Suggested reading order
-
-1. `kernel/proc.h`: what a process looks like
-2. `user/sh.c`, function `runline`: fork, exec and wait seen from user space
-3. `kernel/trap.c`: limited direct execution
-4. `kernel/kernelvec.S` and `kernel/swtch.S`: the assembly, which is short
-5. `scheduler()` in `kernel/proc.c`
-6. `kernel/sched_rr.c`, then `kernel/sched_mlfq.c`
+**Suggested reading order of the code:** `kernel/proc.h` → `user/sh.c`
+(function `runline`) → `kernel/trap.c` → `kernel/kernelvec.S` and
+`kernel/swtch.S` → `scheduler()` in `kernel/proc.c` → `kernel/sched_rr.c` →
+`kernel/sched_mlfq.c`.
 
 ## File map
 
@@ -413,7 +222,7 @@ demos/            the demo scripts
 
 Each OSTEP chapter, the part of GlassOS that implements it, and how to see it.
 The **`[boot]` line** column names the line the component prints during boot,
-which also shows the chapter number (see [Boot messages](docs/internals-block1.md#what-you-see-at-boot)).
+which also shows the chapter number (see [Boot messages](docs/internals-block1.md#24-what-you-see-at-boot)).
 
 ### Implemented (block 1)
 

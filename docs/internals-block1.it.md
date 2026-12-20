@@ -2,22 +2,71 @@
 
 # GlassOS, blocco 1: dispensa sugli internals
 
-Questa dispensa descrive come è fatto dentro il blocco 1 di GlassOS:
-- come si costruisce l'immagine del kernel;
-- come avviene l'avvio, passo per passo;
-- come si inizializza la memoria e come nasce lo spazio di indirizzamento di un processo;
-- come è implementata la limited direct execution: trap, chiamate di sistema, timer;
-- quali chiamate di sistema e quali interrupt ci sono, e come funziona la UART;
-- quali sono i file principali e le strutture dati;
-- come funzionano i percorsi fondamentali: chiamata di sistema, timer, context switch, `fork`/`exec`/`wait`.
+Questa dispensa spiega come è fatto dentro il blocco 1 di GlassOS, il sistema
+operativo didattico che accompagna OSTEP (*Operating Systems: Three Easy
+Pieces*). Segue l'ordine del libro: processi, limited direct execution,
+scheduling, memoria. Ogni numero e ogni indirizzo riportato viene dal codice
+reale e da un avvio reale in QEMU.
 
-Riferimenti: OSTEP capitoli 4-9 (processi, API dei processi, limited direct
-execution, scheduling, MLFQ, lottery) e 18-20 (paginazione), lezioni 1-3 del corso.
-Per l'uso del sistema e le demo vedi il [README](../README.it.md).
+Per installare GlassOS, usare la shell e lanciare le demo vedi il
+[README](../README.it.md).
+
+## Indice
+
+0. [Come leggere questa dispensa](#0-come-leggere-questa-dispensa)
+1. [Il quadro generale](#1-il-quadro-generale)
+2. [L'avvio](#2-lavvio)
+3. [I processi](#3-i-processi-cap-4-5) (cap. 4-5)
+4. [Limited direct execution](#4-limited-direct-execution-cap-6) (cap. 6)
+5. [Lo scheduling](#5-lo-scheduling-cap-7-9) (cap. 7-9)
+6. [La memoria](#6-la-memoria-cap-13-17-20) (cap. 13, 17-20)
+7. [Chiamate di sistema, interrupt e UART](#7-chiamate-di-sistema-interrupt-e-uart-cap-6-36) (cap. 6, 36)
+
+Appendici: [A. Mappa dei file](#appendice-a-mappa-dei-file) ·
+[B. Strutture dati del kernel](#appendice-b-strutture-dati-del-kernel) ·
+[C. Glossario](#appendice-c-glossario)
+
+---
+
+## 0. Come leggere questa dispensa
+
+**Dove trovare un capitolo di OSTEP:**
+
+| Capitolo OSTEP | Sezione |
+|---|---|
+| 2 Introduzione | §1 |
+| 4 Processi, 5 API dei processi | §3 |
+| 6 Limited direct execution | §4, e §2 per l'avvio |
+| 7 Scheduling, 8 MLFQ, 9 Lottery | §5 |
+| 13 Spazi di indirizzamento, 17 Spazio libero, 18-20 Paginazione | §6 |
+| 36 Dispositivi di I/O | §7.4 |
+
+La tabella completa capitoli ↔ componenti, compresi quelli dei blocchi futuri,
+è nel [README](../README.it.md#capitoli-di-ostep-e-componenti-di-glassos).
+
+**Come sono fatte le sezioni 3-7.** Hanno tutte la stessa struttura:
+
+- **In breve:** capitolo di OSTEP, file coinvolti, righe `[boot]` corrispondenti;
+- **l'idea:** il concetto del libro in un paragrafo, e come lo realizza GlassOS;
+- **come funziona:** il dettaglio, con il codice;
+- **come osservarlo:** che cosa scrivere nella shell o nel debugger per vederlo;
+- **domande di ripasso**, con le soluzioni nascoste in un riquadro apribile.
+
+**Due modi di leggerla.**
+
+- *Per una lezione* (circa 30 minuti): §1, §2.1, e in ogni sezione da 3 a 7
+  solo "In breve", la prima sottosezione e i diagrammi.
+- *Completa:* nell'ordine. Le sezioni si appoggiano alle precedenti: la §4 usa
+  i processi della §3, la §5 usa il timer della §4.
+
+Le appendici sono per la consultazione: la mappa dei file, il catalogo delle
+strutture dati e un glossario dei termini.
 
 ---
 
 ## 1. Il quadro generale
+
+### 1.1 I livelli di privilegio
 
 GlassOS gira su una macchina RISC-V a 64 bit emulata da QEMU. Ci sono quattro
 livelli, ognuno con il proprio privilegio:
@@ -43,7 +92,7 @@ Il kernel è **monolitico** (tutto in un unico programma) e gira su **una sola
 CPU**. Esegue con gli interrupt spenti, tranne nel ciclo idle dello scheduler:
 per questo nel blocco 1 non servono lock.
 
-### Le cartelle
+### 1.2 Le cartelle
 
 ```
 glassos/
@@ -56,9 +105,7 @@ glassos/
 └── Makefile
 ```
 
----
-
-## 2. Come si costruisce l'immagine
+### 1.3 Come si costruisce l'immagine
 
 `make` produce un unico file, `build/kernel.elf`, che contiene **sia il kernel sia
 i programmi utente**. Non c'è un file system (arriva nel blocco 5), quindi i
@@ -90,7 +137,56 @@ programmi vengono incorporati nel kernel:
 
 ---
 
-## 3. L'avvio, passo per passo
+## 2. L'avvio
+
+### 2.1 Le sei fasi
+
+Dall'accensione al prompt passano sei fasi. Ognuna lavora in una modalità di
+privilegio diversa e lascia pronto quello che serve alla successiva.
+
+```
+ QEMU ──► OpenSBI ──► _entry ──► main() ──► primo processo ──► shell
+          (M-mode)    (S-mode,   (S-mode,   (da S a U)         (U-mode)
+                      assembly)  C)
+```
+
+| Fase | Modalità | Chi | Che cosa fa | Che cosa lascia pronto |
+|---|---|---|---|---|
+| 1 | | QEMU | crea la macchina `virt` (una CPU, 128 MB di RAM da `0x80000000`, UART, timer); carica OpenSBI e `kernel.elf` a `0x80200000` | hardware e immagini in RAM |
+| 2 | M | OpenSBI | configura la UART e stampa il suo banner, protegge la propria memoria, delega le trap a S-mode, salta al kernel | la CPU in S-mode, la UART funzionante |
+| 3 | S | `_entry` (`entry.S`) | azzera la `.bss`, prepara uno stack, chiama `main` | si può eseguire codice C |
+| 4 | S | `main()` (`main.c`) | inizializza i componenti uno dopo l'altro (§2.2) | memoria, paginazione, processi, scheduler, trap, timer |
+| 5 | S → U | `scheduler`, `usertrapret` | sceglie il processo 1 e "ritorna" in modalità utente | il primo programma utente in esecuzione |
+| 6 | U | `init`, `sh` | `init` crea la shell; la shell stampa il prompt e si addormenta in `read()` | il prompt `glass$` |
+
+Dopo la fase 6 il kernel non fa più niente di sua iniziativa: rientra solo
+quando un programma fa una chiamata di sistema, quando scatta il timer o quando
+c'è un errore. A ogni tick controlla la UART, e quando premi Invio sveglia la shell.
+
+### 2.2 Perché i componenti si inizializzano in quest'ordine
+
+`main()` chiama le funzioni di inizializzazione in un ordine preciso: ogni
+componente usa quelli inizializzati prima.
+
+| # | Funzione | Componente | Perché a questo punto |
+|---|---|---|---|
+| 1 | `sbiinit`, `imageinfo` | firmware, immagine | stampano solo informazioni |
+| 2 | `uartinit` | console | serve subito per stampare; è già configurata da OpenSBI |
+| 3 | `kinit` | allocatore di pagine | è la base: senza pagine libere non si costruisce niente |
+| 4 | `kvminit` | paginazione | la tabella del kernel è una pagina presa da `kalloc` |
+| 5 | `procinit` | tabella dei processi | è statica e già azzerata: deve solo esistere prima del primo processo |
+| 6 | `sched_init` | scheduler | un processo pronto deve trovare una politica che lo metta in coda |
+| 7 | `trapinit` | trap | `stvec` va impostato **prima** del timer: il primo interrupt deve sapere dove andare |
+| 8 | `timerinit` | timer | da qui in poi il kernel può riprendersi la CPU |
+| 9 | `progsinit` | programmi | elenca ciò che `exec` può caricare |
+| 10 | `userinit` | primo processo | ha bisogno di memoria, paginazione, tabella dei processi e scheduler |
+| 11 | `scheduler` | ciclo dello scheduler | non ritorna: il boot del kernel è finito |
+
+Il passo 4 è il più delicato: la paginazione si accende mentre il kernel sta
+girando. Funziona perché la RAM è mappata con indirizzo virtuale uguale a
+quello fisico (§6.5).
+
+### 2.3 Passo per passo
 
 ```
  QEMU accende la CPU
@@ -136,11 +232,9 @@ programmi vengono incorporati nel kernel:
  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Il primo processo non nasce con `fork`: `userinit()` lo costruisce a mano.
-Al suo primo turno parte da `forkret()`, lo stesso punto di ogni figlio appena
-creato, che lo "fa tornare" in modalità utente come se fosse appena uscito da una trap.
+Come il primo processo arriva in modalità utente è spiegato nel §3.5.
 
-### Che cosa si vede all'avvio
+### 2.4 Che cosa si vede all'avvio
 
 Ogni funzione di inizializzazione stampa una riga `[boot]` con il nome del
 componente, il capitolo di OSTEP che implementa e i dati reali di questa
@@ -171,26 +265,816 @@ GlassOS - a glass-box operating system for OSTEP
 | `sbi` | `sbiinit` (`sbi.c`) | chiede a OpenSBI, con la sua estensione "base", versione e implementazione. `hart` e `device tree` sono i valori di `a0` e `a1` passati da OpenSBI a `_entry`, che arrivano intatti a `main` |
 | `kernel` | `imageinfo` (`main.c`) | dimensione delle sezioni, dai simboli definiti in `kernel.ld`. `rodata` è grande perché contiene i programmi utente |
 | `uart` | `uartinit` (`uart.c`) | la seriale non va programmata: lo ha già fatto il firmware |
-| `kalloc` | `kinit` (`kalloc.c`) | l'intervallo della free list e il numero di pagine (§4.3) |
-| `vm` | `kvminit` (`vm.c`) | dove sta la tabella del kernel (la prima pagina data da `kalloc`, la più alta della RAM) e il valore di `satp` (§4.4): `8` in cima è la modalità Sv39, il resto è il numero di pagina della tabella |
+| `kalloc` | `kinit` (`kalloc.c`) | l'intervallo della free list e il numero di pagine (§6.4) |
+| `vm` | `kvminit` (`vm.c`) | dove sta la tabella del kernel (la prima pagina data da `kalloc`, la più alta della RAM) e il valore di `satp` (§6.5): `8` in cima è la modalità Sv39, il resto è il numero di pagina della tabella |
 | `proc` | `procinit` (`proc.c`) | la tabella dei processi e gli stack del kernel, entrambi nella `.bss` |
 | `sched` | `sched_init` (`sched.c`) | la politica iniziale e i plugin disponibili |
-| `trap` | `trapinit` (`trap.c`) | gli indirizzi dei tre punti d'ingresso e uscita delle trap (§5) |
-| `timer` | `timerinit` (`trap.c`) | la frequenza del tick (§5.5) |
+| `trap` | `trapinit` (`trap.c`) | gli indirizzi dei tre punti d'ingresso e uscita delle trap (§4) |
+| `timer` | `timerinit` (`trap.c`) | la frequenza del tick (§4.6) |
 | `exec` | `progsinit` (`exec.c`) | i programmi che `exec` può caricare |
-| `proc` | `userinit` (`proc.c`) | il primo processo e le 10 pagine che usa (§4.5) |
+| `proc` | `userinit` (`proc.c`) | il primo processo e le 10 pagine che usa (§6.6) |
 | `sched` | `main` | da qui in poi il kernel vive nel ciclo dello scheduler |
 
 La corrispondenza completa tra capitoli e componenti è nella tabella del
 [README](../README.it.md#capitoli-di-ostep-e-componenti-di-glassos).
 
-La memoria dopo l'avvio, e come si arriva lì, è descritta in dettaglio nel §4.
+La memoria dopo l'avvio, e come si arriva lì, è descritta in dettaglio nel §6.
+
+### Domande di ripasso
+
+1. Perché il kernel viene collegato all'indirizzo `0x80200000` e non a `0x80000000`?
+2. Che cosa succederebbe se `_entry` non azzerasse la `.bss`?
+3. Perché `trapinit()` deve venire prima di `timerinit()`?
+
+<details>
+<summary><b>Soluzioni</b></summary>
+
+1. Perché da `0x80000000` a circa `0x80060000` c'è OpenSBI, che protegge la
+   propria memoria. Per convenzione OpenSBI salta a `0x80200000` (lo si vede
+   nella riga "Domain0 Next Address" all'avvio).
+2. Le variabili globali partirebbero con valori casuali: per esempio la free
+   list di `kalloc` o gli stati dei processi in `procs[]`. Il C garantisce che
+   le globali partano da zero, e qui non c'è un sistema operativo sotto che lo faccia.
+3. Perché il primo interrupt del timer arriva 10 ms dopo `timerinit()`, e la
+   CPU salta all'indirizzo scritto in `stvec`. Se `stvec` non fosse ancora
+   impostato, salterebbe a un indirizzo qualunque.
+
+</details>
 
 ---
 
-## 4. La memoria: inizializzazione e spazi di indirizzamento
+## 3. I processi (cap. 4-5)
 
-Riferimenti: OSTEP cap. 13 (spazi di indirizzamento), 17 (free list), 18-20 (paginazione).
+> **In breve.** OSTEP cap. 4 (il processo) e 5 (l'API dei processi).
+> File: `kernel/proc.h`, `kernel/proc.c`, `kernel/exec.c`, `user/sh.c`, `user/init.c`.
+> Righe `[boot]`: `proc` (la tabella), `exec` (i programmi), `proc` (il primo processo).
+
+### 3.1 L'idea
+
+Un processo è un **programma in esecuzione**: il codice più tutto lo stato che
+serve per fermarlo e riprenderlo (registri, memoria). Il kernel
+tiene questo stato in una struttura per processo e in una tabella. Con quattro
+chiamate, `fork`, `exec`, `exit` e `wait`, si costruisce una shell come quella
+Unix descritta nel capitolo 5.
+
+### 3.2 `struct proc` e la tabella dei processi
+
+```c
+struct proc {
+  enum procstate state;     // UNUSED, USED, HELD, RUNNABLE, RUNNING, SLEEPING, ZOMBIE
+  int pid;  char name[16];  struct proc *parent;
+  void *chan;               // su cosa dorme
+  pagetable_t pagetable;    // la sua memoria
+  struct trapframe tf;      // registri utente, salvati a ogni trap
+  struct context ctx;       // registri del kernel, salvati da swtch
+  uint64 t_arrive, t_first, t_end, runtime;   // statistiche per le metriche
+  int level, tickets; long hint; ...          // campi delle politiche
+};
+```
+
+Le 32 `struct proc` stanno in un array statico nella `.bss` del kernel, accanto
+ai 32 stack del kernel da 8 KB:
+
+```c
+struct proc procs[NPROC];                                      // proc.c, NPROC = 32
+static char kstacks[NPROC][KSTACK_SIZE] __attribute__((aligned(16)));
+```
+
+| Simbolo | Indirizzo (build attuale) | Dimensione |
+|---|---|---|
+| `kstacks` | `0x8022e160` | 256 KB |
+| `procs` | `0x8026e160` | 32 × 528 byte = 16,5 KB |
+
+Dentro ogni `struct proc` ci sono anche `trapframe` e `context`. Il campo
+`pagetable` invece è solo un puntatore: le tabelle delle pagine e la memoria del
+programma vengono da `kalloc` (§6).
+
+Perché statico:
+- non serve un allocatore per oggetti piccoli: `kalloc` consegna solo pagine
+  da 4 KB, e una `struct proc` ne occupa 528 byte;
+- `_entry` azzera la `.bss` e `UNUSED` vale 0, quindi all'avvio tutti gli slot
+  sono già liberi;
+- `fork` non alloca niente: `allocproc()` prende il primo slot `UNUSED` e gli
+  assegna lo stack `kstacks[i]`.
+
+Il prezzo è un limite fisso: con 32 processi vivi (zombie compresi) `fork`
+restituisce -1. Linux invece alloca ogni `task_struct` dinamicamente.
+
+### 3.3 Gli stati di un processo
+
+```
+           fork()                  scelto dallo scheduler
+ [HELD] ──────────► [RUNNABLE] ─────────────────────► [RUNNING]
+                     ▲     ▲  ◄──── tick: la politica ──┘ │  │
+                     │     │        toglie la CPU         │  │
+                     │     └──── wakeup ◄── [SLEEPING] ◄──┘  │  sleep, wait, lettura
+                                                             │
+                                          exit() ──► [ZOMBIE] ──► wait() del padre ──► [UNUSED]
+```
+
+`HELD` è lo stato dei processi trattenuti dal "cancello" della shell: con
+`job 30 & job 5` vengono rilasciati tutti insieme all'inizio del tick successivo (§5.4).
+
+### 3.4 `fork`, `exec`, `exit`, `wait`
+
+```
+ kfork()   allocproc() → nuova struct proc, pid, stack del kernel, tabella vuota
+           uvmcopy()   → copia pagina per pagina la memoria del padre
+           tf figlio = tf padre, ma a0 = 0   (il figlio vede fork() == 0)
+           HELD se il cancello è chiuso, altrimenti RUNNABLE
+
+ kexec()   cerca il programma in progtab, controlla l'intestazione ELF
+           tabella nuova: un segmento ELF alla volta (uvmmap + copia)
+           stack di 4 pagine con argv; epc = indirizzo di partenza
+           sostituisce la tabella vecchia e la libera
+
+ kexit()   gli orfani passano a init; stato ZOMBIE; sveglia il padre
+ kwait()   trova un figlio ZOMBIE → copia il codice di uscita → freeproc()
+           (la memoria si libera qui: chi esce sta ancora usando la sua tabella)
+```
+
+### 3.5 Il primo processo
+
+Il primo processo non nasce con `fork`: lo costruisce a mano `userinit()`
+(§2.1, fase 5). `allocproc()` mette `ctx.ra = forkret` e `ctx.sp` = cima dello
+stack del kernel; `kexec()` mette nel trapframe `epc` = indirizzo di partenza
+del programma, `sp` = stack utente, `a0`/`a1` = `argc`/`argv`.
+
+Quando lo scheduler fa `swtch` verso il nuovo processo, il `ret` finale di
+`swtch` salta a `forkret()`, che chiama `usertrapret()`: il kernel **simula il
+ritorno da una trap** che non è mai avvenuta (OSTEP lo chiama
+"return-from-trap" all'avvio). Ogni figlio creato da `fork` parte nello stesso
+modo, con `a0` = 0 nel trapframe.
+
+`init` poi fa `fork()`, il figlio fa `exec("sh")`, e `init` resta per sempre in
+`wait()`: adotta gli orfani e, se la shell termina, la riavvia.
+
+### 3.6 Dormire e svegliarsi: `sleep` e `wakeup`
+
+Un processo che deve aspettare non gira a vuoto: chiama `sleep(chan)`, che lo
+mette nello stato SLEEPING con `p->chan = chan` e passa la CPU allo scheduler.
+`wakeup(chan)` rende di nuovo pronti tutti i processi che dormono su quel
+"canale", che è solo un indirizzo usato come etichetta.
+
+| Chi aspetta | Canale | Chi sveglia |
+|---|---|---|
+| `wait()` del padre | il padre stesso (`p`) | `kexit()` del figlio |
+| `sleep(n)` | `&ticks` | `wake_timers()`, a ogni tick, quando `ticks >= wake_at` |
+| `read()` dalla console | `&cons_chan` | `console_poll()`, quando arriva una riga intera |
+
+Da questi tre casi nascono gli eventi `BLOCK` e `WAKE` della traccia, e il
+comportamento "interattivo" che MLFQ premia (§5.8).
+
+### Come osservarlo
+
+- `ps`: la tabella dei processi; subito dopo l'avvio `init` è `blocked` (in
+  `wait`) e `sh` è `run`.
+- `forkdemo`: padre e figlio stampano il valore restituito da `fork`; il padre
+  stampa sempre per ultimo perché fa `wait`.
+- `trace on`, poi un comando qualunque: eventi `SPAWN`, `EXEC`, `EXIT`, `BLOCK`, `WAKE`.
+- Homework OSTEP: `process-run.py` (stati) e `fork.py` (albero dei processi).
+
+### Domande di ripasso
+
+1. Il primo processo non è creato da `fork`: come arriva in modalità utente?
+2. Perché la memoria di un processo terminato si libera in `wait` e non in `exit`?
+3. Che cosa restituisce `fork` se tutti i 32 slot di `procs[]` sono occupati?
+
+<details>
+<summary><b>Soluzioni</b></summary>
+
+1. `userinit()` crea la `struct proc` e carica `init` con `kexec()`. Il suo
+   `context` ha `ra = forkret`, quindi al primo `swtch` lo scheduler
+   "ritorna" in `forkret()`, che chiama `usertrapret()`: questo esegue `sret`
+   verso l'indirizzo di partenza del programma.
+2. Durante `exit` il processo è ancora in esecuzione e usa la propria tabella
+   delle pagine (è quella scritta in `satp`) e il proprio stack del kernel.
+   Non può liberarli mentre li sta usando: lo fa il padre in `wait`.
+3. -1: `allocproc()` non trova uno slot `UNUSED` e `kfork` fallisce. Gli
+   slot si occupano anche con gli zombie: un padre che non chiama mai `wait`
+   può esaurirli. (La shell da sola non ci arriva: accetta al massimo 8
+   comandi per riga.)
+
+</details>
+
+---
+
+## 4. Limited direct execution (cap. 6)
+
+> **In breve.** OSTEP cap. 6.
+> File: `kernel/entry.S`, `kernel/kernelvec.S`, `kernel/trap.c`, `kernel/syscall.c`,
+> `user/usys.S`, `kernel/swtch.S`, `kernel/sbi.c`, `kernel/riscv.h`.
+> Righe `[boot]`: `sbi`, `kernel`, `trap`, `timer`, `sched`.
+
+### 4.1 L'idea
+
+Il programma gira **direttamente** sulla
+CPU, alla massima velocità, ma con dei **limiti**. Ci sono due problemi da
+risolvere:
+
+1. **Operazioni riservate:** il programma non deve poter fare I/O, cambiare la
+   tabella delle pagine o spegnere la macchina. Gira in U-mode e, quando ha
+   bisogno del kernel, fa una trap.
+2. **Riprendere la CPU:** il kernel non è in esecuzione mentre gira il
+   programma. Come fa a riprendere il controllo se il programma non lo
+   restituisce? Con l'interrupt del timer.
+
+### 4.2 Dai concetti di OSTEP a RISC-V e GlassOS
+
+| Concetto in OSTEP | In RISC-V | In GlassOS |
+|---|---|---|
+| user mode / kernel mode | U-mode / S-mode; la modalità precedente è in `sstatus.SPP` | |
+| trap table, impostata all'avvio | registro `stvec`: l'indirizzo dove saltare per **tutte** le trap | `trapinit()` (`kernelvec`), `usertrapret()` (`uservec`) |
+| istruzione trap | `ecall` | `user/usys.S` |
+| return-from-trap | `sret` | fine di `userret` in `kernelvec.S` |
+| numero della chiamata di sistema | registro `a7`; argomenti in `a0`-`a5`; risultato in `a0` | `syscall()` in `syscall.c` |
+| kernel stack del processo | | `kstacks[i]`, indirizzo in `trapframe.kernel_sp` |
+| salvataggio dei registri nella trap | l'hardware salva **solo** `pc`, causa e modalità | `uservec` salva tutti i 31 registri nel `trapframe` |
+| interrupt del timer | `sie.STIE`, richiesta a OpenSBI | `timerinit()`, `clockintr()`, `sbi_set_timer()` |
+| context switch | | `swtch.S`, chiamato da `sched()` e `scheduler()` |
+
+### 4.3 I registri di controllo (CSR) coinvolti
+
+| CSR | Chi lo scrive | Contenuto |
+|---|---|---|
+| `stvec` | kernel | indirizzo del gestore delle trap: `uservec` se si torna in U-mode, `kernelvec` mentre si è nel kernel |
+| `sepc` | hardware nella trap, kernel prima di `sret` | il `pc` dove la trap è avvenuta / dove `sret` tornerà |
+| `scause` | hardware | il motivo: 8 = `ecall` da U-mode, timer = interrupt (bit alto a 1) + 5, 13/15 = page fault ... |
+| `stval` | hardware | informazione extra, per esempio l'indirizzo che ha causato la page fault |
+| `sstatus` | entrambi | `SIE`: interrupt abilitati in S-mode; `SPIE`: valore di `SIE` prima della trap; `SPP`: modalità prima della trap (0 = U) |
+| `sscratch` | kernel | in U-mode contiene l'indirizzo del `trapframe` del processo |
+| `sie` | kernel | quali interrupt sono abilitati; GlassOS accende solo `STIE` (timer) |
+| `satp` | kernel | la tabella delle pagine in uso (vedi §6.5) |
+
+Le funzioni `r_sepc()`, `w_stvec()` ... sono in `kernel/riscv.h`: ognuna è una
+sola istruzione `csrr` o `csrw`.
+
+### 4.4 Che cosa fa l'hardware, e che cosa no
+
+Quando avviene una trap, la CPU esegue in un colpo solo:
+
+```
+ sepc  ← pc                  (dove riprendere)
+ scause, stval ← motivo
+ sstatus.SPP  ← modalità corrente (U = 0)
+ sstatus.SPIE ← sstatus.SIE
+ sstatus.SIE  ← 0            (interrupt spenti)
+ modalità     ← S
+ pc           ← stvec
+```
+
+E con `sret`, il contrario:
+
+```
+ pc           ← sepc
+ modalità     ← sstatus.SPP
+ sstatus.SIE  ← sstatus.SPIE
+```
+
+Tutto il resto lo fa il software. In particolare **la CPU non salva nessun
+registro generale e non cambia stack**: in x86, come descritto da OSTEP, una
+parte di questo lavoro la fa l'hardware; in RISC-V se ne occupa `uservec`.
+
+### 4.5 Viaggio di una chiamata di sistema, istruzione per istruzione
+
+**1. Il programma (U-mode).** `write(1, "ciao", 4)` è una normale chiamata di
+funzione: il compilatore mette gli argomenti in `a0`, `a1`, `a2` e salta a
+`write`, definita in `user/usys.S`:
+
+```asm
+write: li a7, SYS_write    # numero della chiamata di sistema
+       ecall               # trap: la CPU passa in S-mode e salta a stvec
+       ret                 # si arriva qui dopo sret, con il risultato in a0
+```
+
+**2. `uservec` (`kernel/kernelvec.S`), ancora con i registri del programma.**
+Il problema: per salvare i registri serve un registro che contenga
+l'indirizzo dove salvarli, ma tutti i registri contengono valori del
+programma. La soluzione è `sscratch`, preparato in anticipo con l'indirizzo
+del `trapframe`:
+
+```asm
+uservec:
+    csrrw a0, sscratch, a0   # scambio: a0 = &trapframe, sscratch = a0 dell'utente
+    sd ra, 0(a0)             # salva ra, sp, gp, ... t6 negli offset del trapframe
+    sd sp, 8(a0)
+    ...
+    csrr t0, sscratch        # recupera l'a0 originale
+    sd t0, 72(a0)
+    ld sp, 256(a0)           # sp = trapframe.kernel_sp: ora siamo sullo stack del kernel
+    call usertrap
+```
+
+Gli offset (0, 8, ..., 248 = `epc`, 256 = `kernel_sp`) devono coincidere con
+l'ordine dei campi di `struct trapframe` in `proc.h`: il commento lì avverte di non cambiarlo.
+
+**3. `usertrap()` (`kernel/trap.c`), in C sullo stack del kernel.**
+
+```c
+w_stvec((uint64)kernelvec);   // da qui in poi, una trap andrebbe a kernelvec
+p->tf.epc = r_sepc();         // dove era il programma
+if (r_scause() == SCAUSE_ECALL_U) {
+  p->tf.epc += 4;             // al ritorno, salta l'istruzione ecall
+  syscall();
+} ...
+usertrapret();
+```
+
+- `stvec` cambia per primo: `uservec` presume che `sscratch` contenga il
+  trapframe, cosa che nel kernel non è più vera.
+- `sepc` viene copiato nel trapframe perché il processo potrebbe cedere la
+  CPU (per esempio con `sleep`) e un altro processo sovrascriverebbe `sepc`.
+- `+4`: senza, il programma rieseguirebbe `ecall` all'infinito.
+
+**4. `syscall()` (`kernel/syscall.c`).** Legge il numero da `tf->a7` e gli
+argomenti da `tf->a0`, `tf->a1` ...: sono i valori salvati da `uservec`. Per
+`SYS_write` chiama `sys_write`, che copia il buffer con `copyin` (§6.8) e lo
+scrive sulla UART. Il risultato va in `tf->a0`, che `userret` caricherà in `a0`.
+
+**5. `usertrapret()` (`kernel/trap.c`), il ritorno.**
+
+```c
+intr_off();                       // nessun interrupt mentre si preparano i CSR
+w_stvec((uint64)uservec);         // la prossima trap arriverà da U-mode
+w_sscratch((uint64)&p->tf);       // per il prossimo csrrw di uservec
+x = r_sstatus();
+x &= ~SSTATUS_SPP;                // sret tornerà in U-mode
+x |= SSTATUS_SPIE;                // con gli interrupt abilitati
+w_sstatus(x);
+w_sepc(p->tf.epc);                // dove riprendere
+userret(&p->tf);
+```
+
+**6. `userret` (`kernel/kernelvec.S`).** Ricarica tutti i registri dal
+trapframe, `a0` per ultimo perché contiene l'indirizzo del trapframe, ed
+esegue `sret`. La CPU torna in U-mode all'istruzione dopo `ecall`.
+
+Riassunto:
+
+```
+ U  user/usys.S      li a7, SYS_write ; ecall
+ ─────────────────── la CPU passa in S-mode e salta a stvec = uservec ─────────
+ S  kernelvec.S      uservec: salva i registri nel trapframe, passa allo stack del kernel
+    trap.c           usertrap: scause = 8 (ecall dall'utente) → epc += 4
+    syscall.c        syscall: legge a7 → sys_write → copyin + uart_putc
+    trap.c           usertrapret: stvec = uservec, sscratch = trapframe, sepc = epc
+    kernelvec.S      userret: ricarica i registri ; sret
+ ─────────────────── la CPU torna in U-mode, all'istruzione dopo ecall ────────
+ U  il risultato è in a0
+```
+
+### 4.6 Il timer: come il kernel riprende la CPU
+
+**Preparazione.** `timerinit()` chiede a OpenSBI il primo interrupt tra 10 ms
+(`sbi_set_timer(r_time() + TIMEBASE / TICK_HZ)`, cioè 100 000 cicli del timer
+da 10 MHz) e accende `STIE` in `sie`. Il kernel non può programmare il timer
+da solo: il registro di confronto è accessibile solo in M-mode, quindi
+`sbi_set_timer` fa una `ecall` verso OpenSBI (estensione SBI "TIME"). Quando il
+momento arriva, OpenSBI segnala alla modalità S un interrupt del timer.
+
+**Quando può arrivare.** Gli interrupt sono abilitati (`SIE` = 1) solo in due
+situazioni:
+- mentre gira un programma utente: `usertrapret` mette `SPIE` = 1, e `sret` lo copia in `SIE`;
+- nel ciclo idle dello scheduler (`intr_on()` dopo `wfi`), quando nessuno è pronto.
+
+In tutto il resto del codice del kernel `SIE` è 0: una trap lo spegne in
+automatico e nessuno lo riaccende. Per questo il kernel non viene mai
+interrotto a metà di una sua operazione.
+
+**Che cosa succede a ogni tick.** L'hardware entra in `uservec` come per una
+chiamata di sistema; `usertrap` trova `scause` = timer e fa:
+
+```c
+clockintr();                       // nuovo interrupt tra 10 ms, ticks++, sveglia chi dorme
+p->runtime++;
+int preempt = policy->tick(p);     // la politica decide: 1 = togli la CPU
+if (preempt)
+  yield(ENQ_PREEMPT);              // p torna in coda, sched() → swtch → scheduler
+usertrapret();                     // eseguito quando p tornerà in esecuzione
+```
+
+Qui `epc` **non** aumenta di 4: il programma è stato interrotto prima di
+eseguire l'istruzione a `sepc` e deve eseguirla al ritorno.
+
+```
+ U  il programma sta calcolando
+ ─────────────────── interrupt del timer → uservec ────────────────────────────
+ S  usertrap: scause = timer
+      clockintr():   riprogramma il timer, ticks++,
+                     rilascia i job trattenuti, legge la tastiera,
+                     sveglia chi ha finito sleep, boost MLFQ
+      p->runtime++
+      policy->tick(p) == 1 ?  ──sì──►  yield(): p in coda, sched() → scheduler
+                     │ no
+      usertrapret → il programma riprende da dove era stato interrotto
+```
+
+### 4.7 Il context switch
+
+Quando la politica decide di togliere la CPU (o il processo si blocca), il
+kernel deve passare a un altro processo. Lo fa `swtch`, in `kernel/swtch.S`:
+salva 14 registri nel `context` del vecchio, carica quelli del nuovo e fa `ret`.
+Siccome `ra` e `sp` sono cambiati, quel `ret` continua nel codice dell'altro
+processo.
+
+GlassOS non passa mai direttamente da un processo all'altro: passa sempre per
+il ciclo dello scheduler, che gira sul suo stack (`stack0`).
+
+```
+ processo A (nel kernel)          scheduler (stack0)                processo B
+ ───────────────────────          ──────────────────                ──────────
+ yield() / sleep() / exit()
+ sched():
+   swtch(&A->ctx, &cpu.ctx) ───►  ritorna dal suo swtch
+                                  kvmuse(kernel_pt)
+                                  p = policy->pick()   → B
+                                  kvmuse(B->pagetable)  (+ sfence.vma)
+                                  swtch(&cpu.ctx, &B->ctx) ───────►  ritorna dal
+                                                                     suo swtch
+```
+
+**Due insiemi di registri salvati.** Come spiega OSTEP commentando la
+Figura 6.3, un cambio di processo provocato dal timer salva i registri due volte:
+
+| | `trapframe` | `context` |
+|---|---|---|
+| Quando si salva | il programma entra nel kernel (trap) | il kernel cede la CPU (`swtch`) |
+| Chi lo salva | `uservec` in `kernelvec.S` | `swtch` in `swtch.S` |
+| Quanti registri | tutti i 31 + `epc` (dove riprendere) | 14 (`ra`, `sp`, `s0`-`s11`) |
+| A cosa serve | tornare al programma utente | tornare dentro il kernel, dove si era fermato |
+
+### 4.8 Il protocollo completo, come nella Figura 6.3 di OSTEP
+
+Il processo A viene interrotto dal timer e la CPU passa al processo B:
+
+| Hardware | Kernel (S-mode) | Programma (U-mode) |
+|---|---|---|
+| | **all'avvio:** `trapinit` scrive `stvec`; `timerinit` chiede il primo tick | |
+| | crea A (`allocproc`, `kexec`); `scheduler` sceglie A, `swtch` → `forkret` → `usertrapret` → `userret` → `sret` | |
+| modalità ← U, `pc` ← `sepc` | | A esegue |
+| **interrupt del timer:** `sepc` ← `pc`, `SPP` ← U, `SIE` ← 0, modalità ← S, `pc` ← `stvec` | | |
+| | `uservec` salva i registri di A in `A->tf`, passa allo stack del kernel di A | |
+| | `usertrap` → `clockintr`; `policy->tick(A)` = 1 → `yield` | |
+| | `swtch(&A->ctx, &cpu0.ctx)`: salva i registri del kernel di A, riprende lo scheduler | |
+| | `scheduler`: `pick` → B; `kvmuse(B->pagetable)`; `swtch(&cpu0.ctx, &B->ctx)` | |
+| | B riprende dentro la **sua** `usertrap`, dove si era fermato → `usertrapret` → `userret` → `sret` | |
+| modalità ← U, `pc` ← `sepc` di B | | B esegue |
+
+Ci sono due salvataggi di registri, come in OSTEP: il **trapframe** (registri
+utente, salvati da `uservec`) e il **context** (registri del kernel, salvati
+da `swtch`). Vedi la tabella nel §4.7.
+
+### 4.9 Le eccezioni: la protezione in azione
+
+Se il programma fa qualcosa di vietato (istruzione illegale, accesso a una
+pagina senza bit `U`, scrittura sul codice), la CPU fa una trap con
+`scause` = 2, 12, 13 o 15. `usertrap` non ha un caso per queste cause, quindi:
+
+```
+[kernel] pid 5 (prog): store page fault, sepc=0x40001010 stval=0x80200000: process killed
+```
+
+e chiama `kexit(-1)`. Il kernel resta in piedi e la shell riceve il codice di
+uscita da `wait`. È la risposta di OSTEP alla domanda "che cosa succede se un
+processo prova a fare qualcosa che non deve".
+
+### 4.10 `kernelvec`: le trap dentro il kernel
+
+`kernelvec` gestisce le trap che arrivano mentre si è già in S-mode. In
+GlassOS succede solo nel ciclo idle dello scheduler, l'unico punto del kernel
+con gli interrupt accesi. Salva i registri temporanei sullo stack corrente,
+chiama `kerneltrap()` (che gestisce solo il timer: qualunque altra causa è un
+bug del kernel e produce un `panic`), ripristina e fa `sret`.
+
+### Come osservarlo
+
+- `cpu A 3 & cpu B 3 & cpu C 3`: le lettere si alternano. Una sola CPU, tre
+  programmi che credono di averla tutta: è la virtualizzazione del capitolo 2,
+  resa possibile dal timer.
+- `trace on`, poi `sched rr q=1` e `job 3 & job 3`: gli eventi `PREEMPT` sono
+  gli interrupt del timer che tolgono la CPU, i `RUN` i context switch.
+- `make qemu-gdb` e, in un altro terminale, gdb con un breakpoint su `swtch`
+  o su `usertrap`: si vedono `sepc`, `scause` e i registri cambiare.
+
+### Domande di ripasso
+
+1. Qual è la differenza tra `trapframe` e `context`? Chi salva ciascuno?
+2. Perché `usertrap` aggiunge 4 a `epc` per le chiamate di sistema ma non per il timer?
+3. Perché `uservec` comincia con `csrrw a0, sscratch, a0` invece di salvare subito i registri?
+4. Perché `usertrap` come prima cosa scrive `kernelvec` in `stvec`?
+5. Perché nel blocco 1 non servono lock?
+
+<details>
+<summary><b>Soluzioni</b></summary>
+
+1. Il `trapframe` contiene tutti i registri del programma utente e lo salva
+   `uservec` quando il programma entra nel kernel. Il `context` contiene solo
+   i 14 registri callee-saved del kernel e lo salva `swtch` quando il kernel
+   cede la CPU a un altro processo.
+2. Dopo una chiamata di sistema il programma deve riprendere dall'istruzione
+   **successiva** a `ecall` (ogni istruzione è lunga 4 byte). Con il timer il
+   programma è stato interrotto a metà del lavoro e deve rieseguire proprio
+   l'istruzione che non aveva ancora eseguito.
+3. Per salvare i registri serve un registro che contenga l'indirizzo del
+   trapframe, ma tutti e 31 contengono valori del programma che non si
+   possono perdere. `csrrw` scambia in un'unica istruzione `a0` con
+   `sscratch`, dove `usertrapret` aveva messo l'indirizzo del trapframe: ora
+   `a0` punta al trapframe e il vecchio `a0` è al sicuro in `sscratch`.
+4. Perché `uservec` vale solo per le trap che arrivano da U-mode: presume che
+   `sscratch` contenga il trapframe e che si debba cambiare stack. Se nel
+   kernel avvenisse una trap con `stvec` ancora uguale a `uservec`, il kernel
+   sovrascriverebbe il trapframe con i propri registri. `kernelvec` invece
+   salva sullo stack corrente.
+5. C'è una sola CPU, e il kernel gira con gli interrupt spenti, tranne nel
+   ciclo idle dello scheduler, dove non tocca strutture condivise. Quindi due
+   esecuzioni del codice del kernel non possono mai sovrapporsi. Nel blocco 3,
+   con più CPU, questa garanzia sparisce.
+
+</details>
+
+---
+
+## 5. Lo scheduling (cap. 7-9)
+
+> **In breve.** OSTEP cap. 7 (scheduling), 8 (MLFQ), 9 (lottery).
+> File: `kernel/sched.h`, `kernel/sched.c`, `kernel/sched_fifo.c`, `kernel/sched_sjf.c`,
+> `kernel/sched_rr.c`, `kernel/sched_mlfq.c`, `kernel/sched_lottery.c`; `user/sh.c`
+> (il cancello e l'oracolo); `tools/gantt.py` (le metriche).
+> Riga `[boot]`: `sched`.
+
+### 5.1 L'idea: meccanismo e politica
+
+OSTEP separa il **meccanismo** (come si passa da un processo all'altro: trap,
+timer, context switch, §4) dalla **politica** (chi deve girare adesso). GlassOS
+rende questa separazione letterale: il ciclo dello scheduler e il gestore del
+timer non sanno niente di FIFO o MLFQ. Chiedono tutto a una politica, che è un
+"plugin" in un file a sé e si può cambiare mentre il sistema gira.
+
+Le politiche si confrontano con le metriche del capitolo 7, calcolate da
+`tools/gantt.py` a partire dalla traccia del kernel (§5.11):
+- **turnaround** = fine − arrivo;
+- **risposta** = prima esecuzione − arrivo;
+- **attesa** = tempo passato in coda, pronto ma senza CPU.
+
+### 5.2 L'interfaccia dei plugin
+
+```c
+struct sched_policy {                          // kernel/sched.h
+  const char *name;
+  void (*init)(void);                          // svuota le code
+  void (*enqueue)(struct proc *p, int why);    // p diventa pronto
+  struct proc *(*pick)(void);                  // sceglie il prossimo e lo toglie dalla coda
+  int (*tick)(struct proc *cur);               // a ogni tick: 1 = togli la CPU a cur
+  void (*global_tick)(void);                   // opzionale: a ogni tick (boost di MLFQ)
+};
+```
+
+Chi chiama ogni funzione:
+
+| Funzione | Chiamata da | Quando |
+|---|---|---|
+| `init` | `sched_init`, `sched_set` | all'avvio e a ogni cambio di politica |
+| `enqueue(p, why)` | `make_runnable`, `yield`, `sched_set` | un processo diventa pronto; `why` dice perché: `ARRIVE` (nuovo), `WAKE` (tornato da I/O), `PREEMPT` (gli è stata tolta la CPU), `YIELD` (l'ha ceduta), `REQUEUE` (cambio di politica) |
+| `pick` | `scheduler` | ogni volta che la CPU è libera |
+| `tick(cur)` | `usertrap`, a ogni interrupt del timer | se restituisce 1, `usertrap` chiama `yield` |
+| `global_tick` | `clockintr`, a ogni tick | solo MLFQ, per il boost |
+
+Le politiche disponibili sono in `policies[]` (`kernel/sched.c`); `policy`
+punta a quella attiva. `sched_set()` cambia politica: chiama `init` e rimette in
+coda, in ordine di pid, i processi pronti (`ENQ_REQUEUE`).
+
+### 5.3 Le code
+
+```c
+struct pqueue { struct proc *head, *tail; int n; };   // kernel/sched.h
+```
+
+È una coda FIFO **intrusiva**: il collegamento sta dentro il processo stesso
+(`p->qnext`), quindi mettere in coda non alloca memoria. Le operazioni sono
+`q_push` (in fondo), `q_pop` (dalla testa) e `q_remove` (da un punto qualunque,
+per SJF e lottery). FIFO, SJF, RR e lottery hanno una coda; MLFQ ne ha una per
+livello (`mq[8]`).
+
+### 5.4 Arrivare insieme: il cancello e lo stato HELD
+
+Nei simulatori di OSTEP tutti i job arrivano a t = 0. In un sistema vero, con
+`job 30 & job 5 & job 5` la shell crea i figli uno dopo l'altro, e il primo
+comincerebbe a girare prima che esista il secondo. Per riprodurre gli esempi del
+libro GlassOS usa un **cancello**:
+
+1. la shell chiude il cancello: `sysctl(SC_GATE, 1)`;
+2. fa i `fork`: i figli nascono nello stato **HELD**, fuori da ogni coda; per
+   ognuno la shell dichiara la durata (l'oracolo, §5.6) e i biglietti (§5.9);
+3. riapre il cancello: `sysctl(SC_GATE, 0)` imposta solo `release_pending`;
+4. al **tick successivo** `clockintr()` chiama `release_held()`: stampa
+   l'evento `BATCH` e mette in coda i figli in ordine di pid, tutti con lo
+   stesso tempo di arrivo.
+
+Il rilascio aspetta il tick perché, se avvenisse a metà di un tick, il primo
+job verrebbe conteggiato per un tick intero di CPU usandone solo una parte.
+`batch_t0` ricorda il tick di inizio dell'esperimento: serve al boost di MLFQ.
+
+### 5.5 FIFO (cap. 7.3)
+
+`kernel/sched_fifo.c`, 13 righe. Una coda; `pick` prende la testa; `tick`
+restituisce sempre 0, quindi nessun processo viene mai interrotto dal timer.
+Lascia la CPU solo quando finisce o si blocca.
+
+Con `job 30 & job 5 & job 5` i due job corti aspettano tutto il job lungo:
+è il **convoy effect**. Turnaround medio 35,00, risposta media 21,67.
+
+### 5.6 SJF e STCF (cap. 7.4-7.5)
+
+`kernel/sched_sjf.c`. Entrambe usano `remaining(p) = p->hint - p->runtime`, il
+lavoro che resta.
+- **SJF:** `pick` scorre la coda e sceglie il job con meno lavoro (a parità,
+  il primo in coda). `tick` restituisce 0: una volta partito, il job non viene
+  interrotto.
+- **STCF:** stesso `pick`, ma `tick` controlla a ogni tick se in coda c'è un
+  job con meno lavoro rimasto di quello in esecuzione; se sì, gli toglie la CPU.
+
+**L'oracolo.** Un sistema reale non conosce la durata dei job, e il capitolo 7
+lo dice chiaramente. Qui la dichiara la shell: per `job 30` passa 30, per
+`iojob C I R` passa C × R, con `sysctl(SC_HINT, pid, durata)`. Un job senza
+durata va in fondo.
+
+Con gli stessi job di FIFO il turnaround medio scende a 18,33: i corti
+finiscono a 5 e 10, il lungo comunque a 40.
+
+### 5.7 Round robin (cap. 7.7)
+
+`kernel/sched_rr.c`, 22 righe. `tick` incrementa `cur->slice_used`; quando
+arriva al quanto (`sp.quantum`) e qualcun altro è in coda, restituisce 1 e il
+processo torna in fondo alla coda (`ENQ_PREEMPT`). Se nessuno aspetta, il quanto
+ricomincia senza context switch.
+
+Con `sched rr q=1` e `job 20 & job 20 & job 20`: risposta media 1,00 (tutti
+partono subito), turnaround medio 59,00 (tutti finiscono alla fine). È il
+compromesso tra le due metriche.
+
+**I burst dichiarati.** `job 20` chiama `burn(20)`, che dichiara al kernel
+"sto per usare 20 tick" con `sysctl(SC_BURST, 20)`. Quando il processo arriva
+esattamente alla fine del burst, `usertrap` non gli toglie la CPU: entro pochi
+microsecondi chiamerà `exit` o farà I/O. Senza questa accortezza il job verrebbe
+interrotto sul suo ultimo tick, e RR con quanto 1 darebbe 60 invece di 59 come
+nel simulatore.
+
+### 5.8 MLFQ (cap. 8)
+
+`kernel/sched_mlfq.c`, 90 righe. Una coda per livello, dal livello 0 (priorità
+massima) a `levels − 1`. Ogni processo ha `level`, `level_used` (tempo usato a
+quel livello) e `slice_used` (tempo usato nel quanto corrente). Le cinque regole
+del libro corrispondono a punti precisi del codice:
+
+| Regola | Dove |
+|---|---|
+| 1. priorità più alta vince | `pick` scorre i livelli dallo 0; `tick` toglie la CPU se un livello più alto ha qualcuno in coda |
+| 2. stessa priorità: round robin | `tick`: quanto finito e qualcuno allo stesso livello → 1 |
+| 3. un job nuovo entra al livello 0 | `enqueue` con `ENQ_ARRIVE` |
+| 4. allotment esaurito → scende di un livello | `tick`: `level_used >= quantum × allot` → `level++`, evento `PRIO` |
+| 5. ogni `boost` tick tutti tornano al livello 0 | `global_tick`, evento `BOOST` |
+
+**La regola 4 "imbrogliabile".** Con `stay=1` si usa la regola originale (4a/4b
+del libro): un processo che si blocca per I/O prima di finire l'allotment lo
+ricomincia da capo (`enqueue` con `ENQ_WAKE` azzera `level_used`). Un job che fa
+I/O spesso resta così al livello 0 per sempre e, se ce ne sono due, il job lungo
+non riceve mai la CPU: è la **starvation** delle figure 8.4-8.6. Con `stay=0`
+(il default) l'allotment si consuma anche attraverso più turni.
+
+**Il boost** è contato dall'inizio dell'esperimento (`batch_t0`), non
+dall'avvio della macchina, come nel simulatore `mlfq.py`.
+
+### 5.9 Lottery (cap. 9)
+
+`kernel/sched_lottery.c`, 56 righe. Ogni processo ha `tickets` biglietti (100
+di default; la shell li cambia con `t=300 job 40`). A ogni decisione `pick`:
+
+1. somma i biglietti dei processi in coda (`total`);
+2. estrae `winner = rnd() % total`, con un generatore xorshift a 64 bit
+   inizializzato dal seme (`seed=`);
+3. scorre la coda sommando i biglietti finché la somma supera `winner`: quel
+   processo vince (evento `LOTTERY`).
+
+`tick` funziona come in RR: a fine quanto si estrae di nuovo. Con lo stesso
+seme le estrazioni sono identiche, quindi gli esperimenti sono ripetibili.
+L'**unfairness** U = (fine del primo job) / (fine del secondo) misura quanto è
+equa la divisione: si avvicina a 1 con job più lunghi.
+
+### 5.10 I parametri: `sysctl`
+
+Invece di aggiungere una chiamata di sistema per ogni parametro, GlassOS ne usa
+una sola con una chiave (`SC_*` in `include/syscall.h`). I comandi `sched`,
+`trace` e la sintassi `t=300 job ...` della shell passano tutti da qui.
+
+| Chiave | Argomenti | Effetto |
+|---|---|---|
+| `SC_POLICY` | `a` = politica (`SP_FIFO` ... `SP_LOTTERY`) | cambia politica; le code si ricostruiscono |
+| `SC_QUANTUM` | `a` = tick | quanto di tempo (RR, MLFQ, lottery) |
+| `SC_ALLOT` | `a` = quanti | allotment di MLFQ per livello |
+| `SC_BOOST` | `a` = tick (0 = mai) | periodo del boost di MLFQ |
+| `SC_LEVELS` | `a` = numero | code di MLFQ |
+| `SC_STAY` | `a` = 0 o 1 | 1 = vecchia regola 4 di MLFQ, "imbrogliabile" |
+| `SC_SEED` | `a` = seme | generatore casuale della lottery |
+| `SC_TICKETS` | `a` = pid, `b` = biglietti | biglietti della lottery |
+| `SC_HINT` | `a` = pid, `b` = durata | l'"oracolo" di SJF e STCF |
+| `SC_BURST` | `a` = tick | burst dichiarato dal processo (§5.7) |
+| `SC_GATE` | `a` = 0 o 1 | il cancello della shell: trattiene i nuovi processi (HELD) |
+| `SC_TRACE` | `a` = 0 o 1 | accende o spegne le righe `@` |
+| `SC_SHOW` | | stampa la configurazione dello scheduler |
+
+### 5.11 Misurare: la traccia e `gantt.py`
+
+Con `trace on` il kernel chiama `trace()` in ogni punto di decisione e stampa
+righe nel formato `@ t=<tick> cpu=0 EVENTO chiave=valore`. Questo è un estratto
+reale di `sched sjf` seguito da `job 30 & job 5 & job 5`:
+
+```
+@ t=3 cpu=0 BATCH n=3                        la shell apre il cancello
+@ t=3 cpu=0 ARRIVE pid=3 name=sh tickets=100  arrivano i tre job (non hanno
+@ t=3 cpu=0 ARRIVE pid=4 name=sh tickets=100  ancora fatto exec, quindi si
+@ t=3 cpu=0 ARRIVE pid=5 name=sh tickets=100  chiamano ancora "sh")
+@ t=3 cpu=0 BLOCK pid=2 why=wait             la shell aspetta i figli
+@ t=3 cpu=0 RUN pid=4 level=0                SJF sceglie pid 4, uno dei job da 5
+@ t=3 cpu=0 EXEC pid=4 name=job args=5
+@ t=8 cpu=0 EXIT pid=4 status=0 runtime=5    finito dopo 5 tick di CPU
+@ t=8 cpu=0 WAKE pid=2
+@ t=8 cpu=0 RUN pid=5 level=0                l'altro job da 5
+```
+
+| Evento | Dove nasce | Significato |
+|---|---|---|
+| `POLICY` | `sched_set`, `trace on` | politica e parametri attivi |
+| `BATCH` | `release_held` | il cancello si apre: inizia un esperimento |
+| `SPAWN`, `EXEC`, `EXIT` | `kfork`, `kexec`, `kexit` | ciclo di vita |
+| `ARRIVE` | `make_runnable` | un processo entra per la prima volta in coda |
+| `RUN` | `scheduler` | un processo riceve la CPU |
+| `PREEMPT` / `YIELD` | `yield` | perde la CPU / la cede |
+| `BLOCK` / `WAKE` | `sleep` / `make_runnable` | si blocca / torna pronto |
+| `PRIO`, `BOOST` | MLFQ | cambio di livello, boost |
+| `LOTTERY` | lottery | biglietto vincente |
+
+`tools/gantt.py` legge queste righe, ricostruisce per ogni job gli intervalli
+in cui era in esecuzione, pronto o bloccato, disegna il diagramma di Gantt (ASCII
+e HTML) e calcola risposta, turnaround e attesa. In fondo stampa il comando
+equivalente del simulatore di OSTEP, così ogni numero si può verificare. Ogni
+valore viene da un evento reale del kernel, non da un modello.
+
+### Come osservarlo
+
+- `sched fifo` (oppure `sjf`, `stcf`, `rr q=1`, `mlfq levels=3 q=2 allot=2`,
+  `lottery q=1 seed=42`), poi `trace on` e `job 30 & job 5 & job 5`.
+- Le demo: `make demo D=demos/fifo-sjf.txt`, `rr.txt`, `mlfq.txt`,
+  `lottery.txt`, o tutto insieme con `block1-tour.txt`; i grafici sono in
+  `out/<demo>.html`.
+- Homework OSTEP: `scheduler.py`, `mlfq.py`, `lottery.py`. Il README riporta
+  il confronto numero per numero.
+
+### Domande di ripasso
+
+1. In quale funzione una politica decide di togliere la CPU a un processo? E chi la chiama?
+2. Perché il cancello rilascia i job al tick successivo invece che subito?
+3. Con `stay=1`, come fa un job che fa I/O spesso a non scendere mai di livello?
+4. Perché SJF ha bisogno dell'"oracolo", e perché un sistema reale non può averlo?
+5. Perché l'unfairness della lottery si avvicina a 1 quando i job sono più lunghi?
+
+<details>
+<summary><b>Soluzioni</b></summary>
+
+1. Nella funzione `tick` della politica (per esempio `tick` in
+   `sched_rr.c`). La chiama `usertrap` in `trap.c` a ogni interrupt del timer;
+   se restituisce 1, `usertrap` chiama `yield()`.
+2. Se i job venissero rilasciati a metà di un tick, il primo a girare
+   verrebbe interrotto dal timer dopo una frazione di tick, ma `runtime`
+   conterebbe un tick intero. I tempi non coinciderebbero più con quelli dei
+   simulatori, dove tutto avviene a tick interi.
+3. Si blocca per I/O prima di esaurire l'allotment; al risveglio `enqueue`
+   (con `ENQ_WAKE` e `stay=1`) azzera `level_used`, quindi l'allotment
+   ricomincia e la condizione della regola 4 non si verifica mai.
+4. SJF sceglie in base alla durata, che si conosce solo dopo che il job è
+   finito. Un sistema reale può solo stimarla dal passato, ed è proprio quello
+   che fa MLFQ. In GlassOS la durata la dichiara la shell.
+5. La lottery è giusta solo in media: su pochi quanti il caso pesa molto, su
+   molti quanti la quota di CPU di ogni job si avvicina alla sua quota di
+   biglietti (legge dei grandi numeri), e i due job finiscono quasi insieme.
+
+</details>
+
+---
+
+## 6. La memoria (cap. 13, 17-20)
+
+> **In breve.** OSTEP cap. 13 (spazi di indirizzamento), 17 (free list), 18-20 (paginazione).
+> Righe `[boot]`: `kernel`, `kalloc`, `vm`, `proc`.
+
+### 6.1 L'idea
+
+Nel blocco 1 la memoria è volutamente minima: c'è quello che serve perché ogni
+processo abbia il proprio spazio di indirizzamento e `fork` funzioni. Tre
+livelli: la RAM fisica divisa in pagine da 4 KB (una free list), le tabelle
+delle pagine Sv39 dell'hardware RISC-V, e lo spazio virtuale di ogni processo,
+dove il kernel è sempre mappato ma inaccessibile. Il blocco 2 renderà tutto
+questo osservabile.
+
 File coinvolti:
 
 | File | Che cosa fa per la memoria |
@@ -204,7 +1088,7 @@ File coinvolti:
 | `kernel/exec.c` | costruisce lo spazio di un programma: segmenti ELF, stack, `argv` |
 | `kernel/proc.c` | stack del kernel di ogni processo (`kstacks`), `allocproc`, `freeproc` |
 
-### 4.1 La RAM fisica, chi la usa
+### 6.2 La RAM fisica, chi la usa
 
 QEMU con `-m 128M` mette la RAM da `0x80000000` a `0x88000000` (`PHYSTOP`).
 Carica `kernel.elf` agli indirizzi scritti nel file ELF, cioè quelli decisi da
@@ -251,7 +1135,7 @@ Il quadro completo, fisico e virtuale:
                                                   mappato senza bit U
 ```
 
-### 4.2 Passo 1: la `.bss` e lo stack di avvio (`entry.S`)
+### 6.3 Passo 1: la `.bss` e lo stack di avvio (`entry.S`)
 
 Quando OpenSBI salta a `_entry` la paginazione è spenta: ogni indirizzo è un
 indirizzo fisico. Prima di eseguire C servono due cose:
@@ -267,7 +1151,7 @@ Gli stack del kernel dei processi **non si allocano**: sono un array statico
 `kstacks[NPROC][8192]` in `proc.c`, e `allocproc()` assegna al processo
 `i` lo stack `kstacks[i]`.
 
-### 4.3 Passo 2: la free list delle pagine fisiche (`kalloc.c`)
+### 6.4 Passo 2: la free list delle pagine fisiche (`kalloc.c`)
 
 ```c
 struct run { struct run *next; };   // sta DENTRO la pagina libera
@@ -297,7 +1181,7 @@ Da notare: OpenSBI passa al kernel il device tree in `a1` (`Next Arg1` =
 indirizzi della macchina da `param.h`, quindi tratta anche quella zona come
 libera e prima o poi la sovrascrive.
 
-### 4.4 Passo 3: la tabella delle pagine del kernel e Sv39 (`vm.c`)
+### 6.5 Passo 3: la tabella delle pagine del kernel e Sv39 (`vm.c`)
 
 **Come traduce Sv39.** Un indirizzo virtuale usa 39 bit: tre indici da 9 bit e
 uno scostamento da 12 bit. Ogni tabella è una pagina da 4 KB con 512 voci (PTE)
@@ -343,7 +1227,7 @@ kvmuse(kernel_pt);   // csrw satp, (8 << 60) | (kernel_pt >> 12) ; sfence.vma
 - `8 << 60` in `satp` seleziona la modalità Sv39; `sfence.vma` svuota la TLB.
 - Dopo `kvminit` il kernel gira sempre con la paginazione attiva.
 
-### 4.5 Passo 4: lo spazio di indirizzamento di un processo
+### 6.6 Passo 4: lo spazio di indirizzamento di un processo
 
 Ogni processo ha la sua tabella radice, creata da `uvmcreate()`:
 
@@ -401,7 +1285,7 @@ verificare: all'avvio la riga `[boot] kalloc` mostra 32137 pagine, e il
 comando `ps` subito dopo mostra `free physical pages: 32115`. La differenza, 22 pagine, è
 `kernel_pt` (1) + `init` (10) + `sh` (11: ha anche una pagina di dati).
 
-### 4.6 `fork` e la liberazione della memoria
+### 6.7 `fork` e la liberazione della memoria
 
 - `uvmcopy()` (in `kfork`) duplica **tutto** l'albero della voce 1: per ogni
   tabella e ogni pagina ne alloca una nuova, copia i 4 KB e mantiene gli
@@ -412,7 +1296,7 @@ comando `ps` subito dopo mostra `free physical pages: 32115`. La differenza, 22 
   kernel. Viene chiamata in `exec` (tabella vecchia) e in `wait`
   (`freeproc`, quando il padre raccoglie lo zombie).
 
-### 4.7 Come il kernel legge la memoria dell'utente: `copyin` e `copyout`
+### 6.8 Come il kernel legge la memoria dell'utente: `copyin` e `copyout`
 
 `write(1, buf, n)` passa al kernel un **indirizzo virtuale dell'utente**.
 Il kernel non lo usa mai come puntatore:
@@ -438,276 +1322,58 @@ I motivi sono due:
   la modalità S non può accedere alle pagine con bit `U`. Un accesso diretto
   causerebbe una page fault nel kernel.
 
----
+### Come osservarlo
 
-## 5. La limited direct execution in dettaglio
+- Le righe `[boot]` `kalloc`, `vm` e `proc`: la free list, la tabella del
+  kernel e il valore di `satp`, le 10 pagine di `init`.
+- `ps`: le pagine libere. Lancia un job e confronta il numero mentre gira e
+  dopo che è finito.
+- `make qemu-gdb`: con gdb si possono leggere `satp` e la tabella delle pagine
+  di un processo.
 
-Riferimento: OSTEP cap. 6. L'idea: il programma gira **direttamente** sulla
-CPU, alla massima velocità, ma con dei **limiti**. Ci sono due problemi da
-risolvere:
+### Domande di ripasso
 
-1. **Operazioni riservate:** il programma non deve poter fare I/O, cambiare la
-   tabella delle pagine o spegnere la macchina. Gira in U-mode e, quando ha
-   bisogno del kernel, fa una trap.
-2. **Riprendere la CPU:** il kernel non è in esecuzione mentre gira il
-   programma. Come fa a riprendere il controllo se il programma non lo
-   restituisce? Con l'interrupt del timer.
+1. Come fa un programma a non poter leggere la memoria del kernel, se il kernel è mappato nella sua tabella?
+2. La memoria dell'utente è mappata anche mentre gira il kernel: perché `sys_write` usa `copyin` invece di leggere direttamente `buf`?
+3. Dopo `csrw satp` in `kvminit` la paginazione è attiva: perché l'istruzione successiva viene trovata, invece di causare una page fault?
+4. All'avvio ci sono 32137 pagine libere, con la shell al prompt 32115. Da dove viene la differenza?
 
-### 5.1 Dai concetti di OSTEP a RISC-V e GlassOS
+<details>
+<summary><b>Soluzioni</b></summary>
 
-| Concetto in OSTEP | In RISC-V | In GlassOS |
-|---|---|---|
-| user mode / kernel mode | U-mode / S-mode; la modalità precedente è in `sstatus.SPP` | |
-| trap table, impostata all'avvio | registro `stvec`: l'indirizzo dove saltare per **tutte** le trap | `trapinit()` (`kernelvec`), `usertrapret()` (`uservec`) |
-| istruzione trap | `ecall` | `user/usys.S` |
-| return-from-trap | `sret` | fine di `userret` in `kernelvec.S` |
-| numero della chiamata di sistema | registro `a7`; argomenti in `a0`-`a5`; risultato in `a0` | `syscall()` in `syscall.c` |
-| kernel stack del processo | | `kstacks[i]`, indirizzo in `trapframe.kernel_sp` |
-| salvataggio dei registri nella trap | l'hardware salva **solo** `pc`, causa e modalità | `uservec` salva tutti i 31 registri nel `trapframe` |
-| interrupt del timer | `sie.STIE`, richiesta a OpenSBI | `timerinit()`, `clockintr()`, `sbi_set_timer()` |
-| context switch | | `swtch.S`, chiamato da `sched()` e `scheduler()` |
+1. Le pagine del kernel non hanno il bit **U**. L'hardware genera un'eccezione
+   se il codice in modalità utente accede a una pagina senza U, e il kernel
+   termina il processo.
+2. Per sicurezza: `buf` potrebbe essere un indirizzo del kernel (mappato in
+   ogni processo) e il kernel finirebbe per leggere o scrivere memoria
+   riservata per conto del programma. `copyin` accetta solo indirizzi del
+   gigabyte utente con i bit `U` e `R`. In più, con `sstatus.SUM` = 0, la
+   modalità S non può accedere alle pagine con bit `U`.
+3. Perché la RAM è mappata con mappatura identica: il `pc` era un indirizzo
+   fisico, e lo stesso numero come indirizzo virtuale porta alla stessa
+   pagina fisica.
+4. 22 pagine: 1 per `kernel_pt`; 10 per `init` (4 di tabelle, codice,
+   costanti, 4 di stack); 11 per `sh` (le stesse più una pagina di dati).
+   La copia di `init` fatta da `fork` per creare la shell è stata liberata
+   da `exec("sh")`.
 
-### 5.2 I registri di controllo (CSR) coinvolti
-
-| CSR | Chi lo scrive | Contenuto |
-|---|---|---|
-| `stvec` | kernel | indirizzo del gestore delle trap: `uservec` se si torna in U-mode, `kernelvec` mentre si è nel kernel |
-| `sepc` | hardware nella trap, kernel prima di `sret` | il `pc` dove la trap è avvenuta / dove `sret` tornerà |
-| `scause` | hardware | il motivo: 8 = `ecall` da U-mode, timer = interrupt (bit alto a 1) + 5, 13/15 = page fault ... |
-| `stval` | hardware | informazione extra, per esempio l'indirizzo che ha causato la page fault |
-| `sstatus` | entrambi | `SIE`: interrupt abilitati in S-mode; `SPIE`: valore di `SIE` prima della trap; `SPP`: modalità prima della trap (0 = U) |
-| `sscratch` | kernel | in U-mode contiene l'indirizzo del `trapframe` del processo |
-| `sie` | kernel | quali interrupt sono abilitati; GlassOS accende solo `STIE` (timer) |
-| `satp` | kernel | la tabella delle pagine in uso (vedi §4.4) |
-
-Le funzioni `r_sepc()`, `w_stvec()` ... sono in `kernel/riscv.h`: ognuna è una
-sola istruzione `csrr` o `csrw`.
-
-### 5.3 Che cosa fa l'hardware, e che cosa no
-
-Quando avviene una trap, la CPU esegue in un colpo solo:
-
-```
- sepc  ← pc                  (dove riprendere)
- scause, stval ← motivo
- sstatus.SPP  ← modalità corrente (U = 0)
- sstatus.SPIE ← sstatus.SIE
- sstatus.SIE  ← 0            (interrupt spenti)
- modalità     ← S
- pc           ← stvec
-```
-
-E con `sret`, il contrario:
-
-```
- pc           ← sepc
- modalità     ← sstatus.SPP
- sstatus.SIE  ← sstatus.SPIE
-```
-
-Tutto il resto lo fa il software. In particolare **la CPU non salva nessun
-registro generale e non cambia stack**: in x86, come descritto da OSTEP, una
-parte di questo lavoro la fa l'hardware; in RISC-V se ne occupa `uservec`.
-
-### 5.4 Viaggio di una chiamata di sistema, istruzione per istruzione
-
-**1. Il programma (U-mode).** `write(1, "ciao", 4)` è una normale chiamata di
-funzione: il compilatore mette gli argomenti in `a0`, `a1`, `a2` e salta a
-`write`, definita in `user/usys.S`:
-
-```asm
-write: li a7, SYS_write    # numero della chiamata di sistema
-       ecall               # trap: la CPU passa in S-mode e salta a stvec
-       ret                 # si arriva qui dopo sret, con il risultato in a0
-```
-
-**2. `uservec` (`kernel/kernelvec.S`), ancora con i registri del programma.**
-Il problema: per salvare i registri serve un registro che contenga
-l'indirizzo dove salvarli, ma tutti i registri contengono valori del
-programma. La soluzione è `sscratch`, preparato in anticipo con l'indirizzo
-del `trapframe`:
-
-```asm
-uservec:
-    csrrw a0, sscratch, a0   # scambio: a0 = &trapframe, sscratch = a0 dell'utente
-    sd ra, 0(a0)             # salva ra, sp, gp, ... t6 negli offset del trapframe
-    sd sp, 8(a0)
-    ...
-    csrr t0, sscratch        # recupera l'a0 originale
-    sd t0, 72(a0)
-    ld sp, 256(a0)           # sp = trapframe.kernel_sp: ora siamo sullo stack del kernel
-    call usertrap
-```
-
-Gli offset (0, 8, ..., 248 = `epc`, 256 = `kernel_sp`) devono coincidere con
-l'ordine dei campi di `struct trapframe` in `proc.h`: il commento lì avverte di non cambiarlo.
-
-**3. `usertrap()` (`kernel/trap.c`), in C sullo stack del kernel.**
-
-```c
-w_stvec((uint64)kernelvec);   // da qui in poi, una trap andrebbe a kernelvec
-p->tf.epc = r_sepc();         // dove era il programma
-if (r_scause() == SCAUSE_ECALL_U) {
-  p->tf.epc += 4;             // al ritorno, salta l'istruzione ecall
-  syscall();
-} ...
-usertrapret();
-```
-
-- `stvec` cambia per primo: `uservec` presume che `sscratch` contenga il
-  trapframe, cosa che nel kernel non è più vera.
-- `sepc` viene copiato nel trapframe perché il processo potrebbe cedere la
-  CPU (per esempio con `sleep`) e un altro processo sovrascriverebbe `sepc`.
-- `+4`: senza, il programma rieseguirebbe `ecall` all'infinito.
-
-**4. `syscall()` (`kernel/syscall.c`).** Legge il numero da `tf->a7` e gli
-argomenti da `tf->a0`, `tf->a1` ...: sono i valori salvati da `uservec`. Per
-`SYS_write` chiama `sys_write`, che copia il buffer con `copyin` (§4.7) e lo
-scrive sulla UART. Il risultato va in `tf->a0`, che `userret` caricherà in `a0`.
-
-**5. `usertrapret()` (`kernel/trap.c`), il ritorno.**
-
-```c
-intr_off();                       // nessun interrupt mentre si preparano i CSR
-w_stvec((uint64)uservec);         // la prossima trap arriverà da U-mode
-w_sscratch((uint64)&p->tf);       // per il prossimo csrrw di uservec
-x = r_sstatus();
-x &= ~SSTATUS_SPP;                // sret tornerà in U-mode
-x |= SSTATUS_SPIE;                // con gli interrupt abilitati
-w_sstatus(x);
-w_sepc(p->tf.epc);                // dove riprendere
-userret(&p->tf);
-```
-
-**6. `userret` (`kernel/kernelvec.S`).** Ricarica tutti i registri dal
-trapframe, `a0` per ultimo perché contiene l'indirizzo del trapframe, ed
-esegue `sret`. La CPU torna in U-mode all'istruzione dopo `ecall`.
-
-Riassunto:
-
-```
- U  user/usys.S      li a7, SYS_write ; ecall
- ─────────────────── la CPU passa in S-mode e salta a stvec = uservec ─────────
- S  kernelvec.S      uservec: salva i registri nel trapframe, passa allo stack del kernel
-    trap.c           usertrap: scause = 8 (ecall dall'utente) → epc += 4
-    syscall.c        syscall: legge a7 → sys_write → copyin + uart_putc
-    trap.c           usertrapret: stvec = uservec, sscratch = trapframe, sepc = epc
-    kernelvec.S      userret: ricarica i registri ; sret
- ─────────────────── la CPU torna in U-mode, all'istruzione dopo ecall ────────
- U  il risultato è in a0
-```
-
-### 5.5 Il timer: come il kernel riprende la CPU
-
-**Preparazione.** `timerinit()` chiede a OpenSBI il primo interrupt tra 10 ms
-(`sbi_set_timer(r_time() + TIMEBASE / TICK_HZ)`, cioè 100 000 cicli del timer
-da 10 MHz) e accende `STIE` in `sie`. Il kernel non può programmare il timer
-da solo: il registro di confronto è accessibile solo in M-mode, quindi
-`sbi_set_timer` fa una `ecall` verso OpenSBI (estensione SBI "TIME"). Quando il
-momento arriva, OpenSBI segnala alla modalità S un interrupt del timer.
-
-**Quando può arrivare.** Gli interrupt sono abilitati (`SIE` = 1) solo in due
-situazioni:
-- mentre gira un programma utente: `usertrapret` mette `SPIE` = 1, e `sret` lo copia in `SIE`;
-- nel ciclo idle dello scheduler (`intr_on()` dopo `wfi`), quando nessuno è pronto.
-
-In tutto il resto del codice del kernel `SIE` è 0: una trap lo spegne in
-automatico e nessuno lo riaccende. Per questo il kernel non viene mai
-interrotto a metà di una sua operazione.
-
-**Che cosa succede a ogni tick.** L'hardware entra in `uservec` come per una
-chiamata di sistema; `usertrap` trova `scause` = timer e fa:
-
-```c
-clockintr();                       // nuovo interrupt tra 10 ms, ticks++, sveglia chi dorme
-p->runtime++;
-int preempt = policy->tick(p);     // la politica decide: 1 = togli la CPU
-if (preempt)
-  yield(ENQ_PREEMPT);              // p torna in coda, sched() → swtch → scheduler
-usertrapret();                     // eseguito quando p tornerà in esecuzione
-```
-
-Qui `epc` **non** aumenta di 4: il programma è stato interrotto prima di
-eseguire l'istruzione a `sepc` e deve eseguirla al ritorno.
-
-```
- U  il programma sta calcolando
- ─────────────────── interrupt del timer → uservec ────────────────────────────
- S  usertrap: scause = timer
-      clockintr():   riprogramma il timer, ticks++,
-                     rilascia i job trattenuti, legge la tastiera,
-                     sveglia chi ha finito sleep, boost MLFQ
-      p->runtime++
-      policy->tick(p) == 1 ?  ──sì──►  yield(): p in coda, sched() → scheduler
-                     │ no
-      usertrapret → il programma riprende da dove era stato interrotto
-```
-
-### 5.6 Il protocollo completo, come nella Figura 6.3 di OSTEP
-
-Il processo A viene interrotto dal timer e la CPU passa al processo B:
-
-| Hardware | Kernel (S-mode) | Programma (U-mode) |
-|---|---|---|
-| | **all'avvio:** `trapinit` scrive `stvec`; `timerinit` chiede il primo tick | |
-| | crea A (`allocproc`, `kexec`); `scheduler` sceglie A, `swtch` → `forkret` → `usertrapret` → `userret` → `sret` | |
-| modalità ← U, `pc` ← `sepc` | | A esegue |
-| **interrupt del timer:** `sepc` ← `pc`, `SPP` ← U, `SIE` ← 0, modalità ← S, `pc` ← `stvec` | | |
-| | `uservec` salva i registri di A in `A->tf`, passa allo stack del kernel di A | |
-| | `usertrap` → `clockintr`; `policy->tick(A)` = 1 → `yield` | |
-| | `swtch(&A->ctx, &cpu0.ctx)`: salva i registri del kernel di A, riprende lo scheduler | |
-| | `scheduler`: `pick` → B; `kvmuse(B->pagetable)`; `swtch(&cpu0.ctx, &B->ctx)` | |
-| | B riprende dentro la **sua** `usertrap`, dove si era fermato → `usertrapret` → `userret` → `sret` | |
-| modalità ← U, `pc` ← `sepc` di B | | B esegue |
-
-Ci sono due salvataggi di registri, come in OSTEP: il **trapframe** (registri
-utente, salvati da `uservec`) e il **context** (registri del kernel, salvati
-da `swtch`). Vedi la tabella nel §8.
-
-### 5.7 Le eccezioni: la protezione in azione
-
-Se il programma fa qualcosa di vietato (istruzione illegale, accesso a una
-pagina senza bit `U`, scrittura sul codice), la CPU fa una trap con
-`scause` = 2, 12, 13 o 15. `usertrap` non ha un caso per queste cause, quindi:
-
-```
-[kernel] pid 5 (prog): store page fault, sepc=0x40001010 stval=0x80200000: process killed
-```
-
-e chiama `kexit(-1)`. Il kernel resta in piedi e la shell riceve il codice di
-uscita da `wait`. È la risposta di OSTEP alla domanda "che cosa succede se un
-processo prova a fare qualcosa che non deve".
-
-### 5.8 Il primo ingresso in modalità utente
-
-All'avvio non c'è nessuna trap da cui "tornare": il kernel ne **simula** una
-(OSTEP la chiama "return-from-trap" all'avvio). `allocproc()` mette
-`ctx.ra = forkret` e `ctx.sp` = cima dello stack del kernel; `kexec()` mette
-nel trapframe `epc` = indirizzo di partenza del programma, `sp` = stack
-utente, `a0`/`a1` = `argc`/`argv`. Quando lo scheduler fa `swtch` verso il
-nuovo processo, il `ret` finale di `swtch` salta a `forkret()`, che chiama
-`usertrapret()`: da lì in poi il percorso è identico al ritorno da una
-chiamata di sistema. Ogni figlio creato da `fork` parte nello stesso modo, con
-`a0` = 0 nel trapframe.
-
-### 5.9 `kernelvec`: le trap dentro il kernel
-
-`kernelvec` gestisce le trap che arrivano mentre si è già in S-mode. In
-GlassOS succede solo nel ciclo idle dello scheduler, l'unico punto del kernel
-con gli interrupt accesi. Salva i registri temporanei sullo stack corrente,
-chiama `kerneltrap()` (che gestisce solo il timer: qualunque altra causa è un
-bug del kernel e produce un `panic`), ripristina e fa `sret`.
+</details>
 
 ---
 
-## 6. Chiamate di sistema, interrupt e console
+## 7. Chiamate di sistema, interrupt e UART (cap. 6, 36)
 
-Il §5 spiega il **meccanismo** con cui un programma entra nel kernel. Questa
+> **In breve.** OSTEP cap. 6 (chiamate di sistema, interrupt) e 36 (dispositivi di I/O).
+> File: `include/syscall.h`, `user/usys.S`, `user/user.h`, `kernel/syscall.c`,
+> `kernel/uart.c`, `kernel/console.c`.
+> Righe `[boot]`: `trap` (numero di chiamate), `timer`, `uart`.
+
+La §4 spiega il **meccanismo** con cui un programma entra nel kernel. Questa
 sezione elenca **che cosa** può chiedere (le chiamate di sistema), **quali
 eventi** interrompono la CPU (gli interrupt) e come funziona l'unico
 dispositivo di GlassOS, la UART.
 
-### 6.1 Le 14 chiamate di sistema
+### 7.1 Le 14 chiamate di sistema
 
 I numeri sono in `include/syscall.h` (condiviso da kernel e programmi), le
 funzioni utente in `user/usys.S` (una per chiamata: `li a7, N; ecall; ret`), i
@@ -727,7 +1393,7 @@ prototipi in `user/user.h`. Lo smistamento è lo `switch` di `syscall()` in
 | 9 | `uptime()` | `ticks` | i tick trascorsi dall'avvio | |
 | 10 | `yield()` | `yield` | cede volontariamente la CPU (evento YIELD) | cap. 6 |
 | 11 | `getruntime()` | `p->runtime` | i tick di CPU usati dal processo | cap. 7 |
-| 12 | `sysctl(chiave, a, b)` | `sched_ctl` | le "manopole" dello scheduler e della traccia (§6.2) | cap. 7-9 |
+| 12 | `sysctl(chiave, a, b)` | `sched_ctl` | le "manopole" dello scheduler e della traccia (§5.10) | cap. 7-9 |
 | 13 | `ps()` | `procdump` | stampa la tabella dei processi e le pagine libere | |
 | 14 | `halt()` | `sbi_shutdown` | spegne la macchina con l'estensione SRST di OpenSBI; QEMU termina | |
 
@@ -737,36 +1403,14 @@ Regole comuni:
 - un numero sconosciuto non manda in crash il kernel: stampa
   `unknown system call` e restituisce -1;
 - gli indirizzi passati dal programma non vengono mai usati come puntatori:
-  passano sempre da `copyin`, `copyout` o `copyinstr` (§4.7).
+  passano sempre da `copyin`, `copyout` o `copyinstr` (§6.8).
 
 Mancano tutte le chiamate legate ai file (`open`, `close`, `dup`, `pipe`,
 `link`, `unlink`...), oltre a `kill` e `sbrk`: non c'è ancora un file system né
 memoria dinamica. Arriveranno con i blocchi 2 (`sbrk`), 3 (`clone`, lock) e
 5 (file).
 
-### 6.2 `sysctl`: una chiamata, molte manopole
-
-Invece di aggiungere una chiamata di sistema per ogni parametro, GlassOS ne usa
-una sola con una chiave (`SC_*` in `include/syscall.h`). I comandi `sched`,
-`trace` e la sintassi `t=300 job ...` della shell passano tutti da qui.
-
-| Chiave | Argomenti | Effetto |
-|---|---|---|
-| `SC_POLICY` | `a` = politica (`SP_FIFO` ... `SP_LOTTERY`) | cambia politica; le code si ricostruiscono |
-| `SC_QUANTUM` | `a` = tick | quanto di tempo (RR, MLFQ, lottery) |
-| `SC_ALLOT` | `a` = quanti | allotment di MLFQ per livello |
-| `SC_BOOST` | `a` = tick (0 = mai) | periodo del boost di MLFQ |
-| `SC_LEVELS` | `a` = numero | code di MLFQ |
-| `SC_STAY` | `a` = 0 o 1 | 1 = vecchia regola 4 di MLFQ, "imbrogliabile" |
-| `SC_SEED` | `a` = seme | generatore casuale della lottery |
-| `SC_TICKETS` | `a` = pid, `b` = biglietti | biglietti della lottery |
-| `SC_HINT` | `a` = pid, `b` = durata | l'"oracolo" di SJF e STCF |
-| `SC_BURST` | `a` = tick | burst dichiarato dal processo (§5.5, fine del job sul tick) |
-| `SC_GATE` | `a` = 0 o 1 | il cancello della shell: trattiene i nuovi processi (HELD) |
-| `SC_TRACE` | `a` = 0 o 1 | accende o spegne le righe `@` |
-| `SC_SHOW` | | stampa la configurazione dello scheduler |
-
-### 6.3 Come si aggiunge una chiamata di sistema
+### 7.2 Come si aggiunge una chiamata di sistema
 
 Quattro file, per esempio per `getppid()`:
 
@@ -777,7 +1421,7 @@ Quattro file, per esempio per `getppid()`:
 
 Il Makefile ricompila tutto; la riga `[boot] trap` mostrerà 15 chiamate.
 
-### 6.4 Le sorgenti di interrupt
+### 7.3 Le sorgenti di interrupt
 
 RISC-V prevede tre tipi di interrupt per la modalità S. GlassOS ne abilita
 **uno solo**: in `timerinit()` accende soltanto il bit `STIE` di `sie`.
@@ -792,18 +1436,18 @@ Le altre trap sono **eccezioni**, causate dall'istruzione in esecuzione:
 
 | `scause` | Eccezione | Che cosa fa GlassOS |
 |---|---|---|
-| 8 | `ecall` dalla modalità U | chiamata di sistema (§5.4) |
-| 2 | istruzione illegale | termina il processo (§5.7) |
-| 12, 13, 15 | page fault in esecuzione, lettura, scrittura | termina il processo (§5.7) |
+| 8 | `ecall` dalla modalità U | chiamata di sistema (§4.5) |
+| 2 | istruzione illegale | termina il processo (§4.9) |
+| 12, 13, 15 | page fault in esecuzione, lettura, scrittura | termina il processo (§4.9) |
 | qualunque | eccezione dentro il kernel | `panic` |
 
 L'interrupt del timer può arrivare solo in due punti: mentre gira un programma
 utente (`uservec` → `usertrap`) o nel ciclo idle dello scheduler
 (`kernelvec` → `kerneltrap`). Nel resto del kernel gli interrupt sono spenti
-(§5.5). `uptime()` conta i tick dall'avvio, `getruntime()` quelli in cui il
+(§4.6). `uptime()` conta i tick dall'avvio, `getruntime()` quelli in cui il
 processo era in esecuzione.
 
-### 6.5 La UART: l'unico dispositivo
+### 7.4 La UART: l'unico dispositivo
 
 ```
 [boot] uart     ch. 36    16550 at 0x10000000, polled, set up by OpenSBI
@@ -827,7 +1471,7 @@ canale da cui passa tutto quello che vedi e scrivi.
   perché funziona prima di qualunque altro driver.
 
 **I registri usati** (`UART0` = `0x10000000`, mappato dalla voce 0 della
-tabella del kernel, §4.4):
+tabella del kernel, §6.5):
 
 | Registro | Offset | Uso |
 |---|---|---|
@@ -878,11 +1522,46 @@ Due conseguenze da notare:
   UART e la shell li riceve quando torna a chiedere una riga. Così le demo
   possono mandare tutti i comandi insieme.
 
+### Come osservarlo
+
+- Ogni comando della shell usa `fork`, `exec`, `wait`; `ps` e `halt` sono
+  chiamate di sistema dirette.
+- `make qemu-gdb` con un breakpoint su `syscall`: `p->tf.a7` è il numero
+  della chiamata.
+- Scrivi un comando mentre gira un job lungo: non compare finché la shell non
+  torna a leggere (§7.4).
+
+### Domande di ripasso
+
+1. Che cosa succede se un programma esegue `ecall` con `a7` = 99?
+2. Perché `console_poll` legge la UART solo quando qualcuno è in attesa di input?
+3. Quali interrupt sono abilitati in GlassOS? Come arriva al kernel un tasto premuto?
+
+<details>
+<summary><b>Soluzioni</b></summary>
+
+1. `syscall()` non trova il numero nello `switch`: stampa
+   `unknown system call`, mette -1 in `tf->a0` e il programma continua.
+   Il kernel non si fida mai dei valori che arrivano dal programma.
+2. Così i caratteri scritti mentre gira un job restano nella coda della UART
+   e arrivano alla shell nell'ordine giusto quando chiede la riga
+   successiva. Se il kernel li leggesse sempre, dovrebbe conservarli in un
+   buffer suo e farne l'eco nel mezzo dell'output del job.
+3. Solo l'interrupt del timer (bit `STIE` di `sie`). Un tasto non genera
+   interrupt: il byte resta nella UART finché `console_poll`, chiamata da
+   `clockintr` a ogni tick, non lo legge da `RHR`. È polling, con un ritardo
+   massimo di 10 ms.
+
+</details>
+
 ---
 
-## 7. I file principali
+## Appendice A. Mappa dei file
 
-Le righe indicano la dimensione approssimativa. ★ = da leggere per primi.
+Le righe sono approssimative. ★ = da leggere per primi. Un ordine di lettura
+consigliato: `proc.h` → `user/sh.c` (funzione `runline`) → `trap.c` →
+`kernelvec.S` e `swtch.S` → `scheduler()` in `proc.c` → `sched_rr.c` →
+`sched_mlfq.c`.
 
 ### Avvio e trap (OSTEP cap. 6)
 
@@ -942,213 +1621,67 @@ Le righe indicano la dimensione approssimativa. ★ = da leggere per primi.
 
 ---
 
-## 8. Le strutture dati
+## Appendice B. Strutture dati del kernel
 
-### `struct proc` (`kernel/proc.h`)
+Tutte le strutture del blocco 1, con la sezione che le spiega e il punto della
+memoria dove vivono.
 
-```c
-struct proc {
-  enum procstate state;     // UNUSED, USED, HELD, RUNNABLE, RUNNING, SLEEPING, ZOMBIE
-  int pid;  char name[16];  struct proc *parent;
-  void *chan;               // su cosa dorme
-  pagetable_t pagetable;    // la sua memoria
-  struct trapframe tf;      // registri utente, salvati a ogni trap
-  struct context ctx;       // registri del kernel, salvati da swtch
-  uint64 t_arrive, t_first, t_end, runtime;   // statistiche per le metriche
-  int level, tickets; long hint; ...          // campi delle politiche
-};
-```
+| Struttura | File | Contenuto | Dove vive | Sezione |
+|---|---|---|---|---|
+| `struct proc` | `proc.h` | stato, pid, nome, padre, `chan`, `pagetable`, `trapframe`, `context`, statistiche, campi delle politiche | `procs[32]` nella `.bss` | §3.2 |
+| `struct trapframe` | `proc.h` | 31 registri utente, `epc`, `kernel_sp` | dentro `struct proc` | §4.5 |
+| `struct context` | `proc.h` | `ra`, `sp`, `s0`-`s11` | dentro `struct proc` e `struct cpu` | §4.7 |
+| `struct cpu` | `proc.h` | processo in esecuzione, `context` dello scheduler | `cpu0` nella `.bss` | §4.7 |
+| `enum procstate` | `proc.h` | `UNUSED` ... `ZOMBIE` | | §3.3 |
+| stack del kernel | `proc.c` | 8 KB per processo | `kstacks[32]` nella `.bss` | §3.2 |
+| `struct sched_policy` | `sched.h` | nome e 5 funzioni del plugin | 6 istanze, una per file `sched_*.c` | §5.2 |
+| `struct pqueue` | `sched.h` | coda intrusiva (`head`, `tail`, `n`) via `p->qnext` | una per politica, `mq[8]` per MLFQ | §5.3 |
+| `struct schedparams` | `sched.h` | `quantum`, `allot`, `boost`, `levels`, `seed`, `stay` | `sp`, globale | §5.10 |
+| `enum enq_reason` | `sched.h` | `ARRIVE`, `WAKE`, `PREEMPT`, `YIELD`, `REQUEUE` | | §5.2 |
+| `struct run` | `kalloc.c` | `next` della free list | dentro le pagine libere | §6.4 |
+| `pagetable_t`, `pte_t` | `types.h` | tabella Sv39: 512 voci da 64 bit | pagine di `kalloc` | §6.5 |
+| `kernel_pt` | `vm.c` | la tabella del kernel | la prima pagina di `kalloc` | §6.5 |
+| `struct progent`, `progtab` | `exec.c` | nome, inizio e fine di ogni programma | `.rodata`, generata dal Makefile | §1.3 |
+| `Elf64_Ehdr`, `Elf64_Phdr` | `elf.h` | intestazioni del file ELF | lette nell'immagine in `.rodata` | §3.4 |
+| buffer della console | `console.c` | `line[128]`, `len`, `ready`, `reader_waiting` | `.bss` | §7.4 |
+| `ticks` | `trap.c` | il tempo del sistema, in tick da 10 ms | `.bss` | §4.6 |
+| cancello | `proc.c`, `sched.c` | `gate_closed`, `release_pending`, `batch_t0` | `.bss` | §5.4 |
 
-Tutti i processi stanno in un array fisso, `procs[32]`. Ogni processo ha anche
-uno stack del kernel da 8 KB.
-
-### Due insiemi di registri salvati
-
-| | `trapframe` | `context` |
-|---|---|---|
-| Quando si salva | il programma entra nel kernel (trap) | il kernel cede la CPU (`swtch`) |
-| Chi lo salva | `uservec` in `kernelvec.S` | `swtch` in `swtch.S` |
-| Quanti registri | tutti i 31 + `epc` (dove riprendere) | 14 (`ra`, `sp`, `s0`-`s11`) |
-| A cosa serve | tornare al programma utente | tornare dentro il kernel, dove si era fermato |
-
-### Gli stati di un processo
-
-```
-           fork()                  scelto dallo scheduler
- [HELD] ──────────► [RUNNABLE] ─────────────────────► [RUNNING]
-                     ▲     ▲  ◄──── tick: la politica ──┘ │  │
-                     │     │        toglie la CPU         │  │
-                     │     └──── wakeup ◄── [SLEEPING] ◄──┘  │  sleep, wait, lettura
-                                                             │
-                                          exit() ──► [ZOMBIE] ──► wait() del padre ──► [UNUSED]
-```
-
-`HELD` è lo stato dei processi trattenuti dal "cancello" della shell: con
-`job 30 & job 5` vengono rilasciati tutti insieme all'inizio del tick successivo.
-
-### `struct sched_policy` (`kernel/sched.h`)
-
-```c
-struct sched_policy {
-  const char *name;
-  void (*init)(void);                        // svuota le code
-  void (*enqueue)(struct proc *p, int why);  // p diventa pronto
-  struct proc *(*pick)(void);                // sceglie il prossimo
-  int (*tick)(struct proc *cur);             // a ogni tick: 1 = togli la CPU
-  void (*global_tick)(void);                 // opzionale (boost MLFQ)
-};
-```
-
-Il ciclo dello scheduler conosce solo queste cinque funzioni: ogni politica è
-un "plugin" in un suo file.
+**Che cosa non c'è ancora:** lock (blocco 3: oggi una sola CPU e un kernel non
+interrompibile li rendono superflui), tabella dei file aperti, inode e buffer
+cache (blocco 5), un allocatore per oggetti piccoli (blocco 2), una
+descrizione delle regioni di memoria di un processo (blocco 2).
 
 ---
 
-## 9. I percorsi fondamentali
+## Appendice C. Glossario
 
-La chiamata di sistema e l'interrupt del timer sono descritti passo per passo nel §5.
-
-### 9.1 Context switch
-
-```
- processo A (nel kernel)          scheduler (stack0)                processo B
- ───────────────────────          ──────────────────                ──────────
- yield() / sleep() / exit()
- sched():
-   swtch(&A->ctx, &cpu.ctx) ───►  ritorna dal suo swtch
-                                  kvmuse(kernel_pt)
-                                  p = policy->pick()   → B
-                                  kvmuse(B->pagetable)  (+ sfence.vma)
-                                  swtch(&cpu.ctx, &B->ctx) ───────►  ritorna dal
-                                                                     suo swtch
-```
-
-`swtch` salva 14 registri nel `context` del vecchio, carica quelli del nuovo
-e fa `ret`. Siccome `ra` e `sp` sono cambiati, quel `ret` continua nel codice
-dell'altro processo.
-
-### 9.2 `fork`, `exec`, `exit`, `wait`
-
-```
- kfork()   allocproc() → nuova struct proc, pid, stack del kernel, tabella vuota
-           uvmcopy()   → copia pagina per pagina la memoria del padre
-           tf figlio = tf padre, ma a0 = 0   (il figlio vede fork() == 0)
-           HELD se il cancello è chiuso, altrimenti RUNNABLE
-
- kexec()   cerca il programma in progtab, controlla l'intestazione ELF
-           tabella nuova: un segmento ELF alla volta (uvmmap + copia)
-           stack di 4 pagine con argv; epc = indirizzo di partenza
-           sostituisce la tabella vecchia e la libera
-
- kexit()   gli orfani passano a init; stato ZOMBIE; sveglia il padre
- kwait()   trova un figlio ZOMBIE → copia il codice di uscita → freeproc()
-           (la memoria si libera qui: chi esce sta ancora usando la sua tabella)
-```
-
-### 9.3 Come si osserva tutto: la traccia
-
-Con `trace on`, il kernel chiama `trace()` in ogni punto di decisione e stampa
-righe come `@ t=48 cpu=0 RUN pid=4 level=0`. `tools/gantt.py` le legge, ricostruisce
-per ogni job gli intervalli in cui era in esecuzione, pronto o bloccato, e
-calcola tempo di risposta, turnaround e attesa (cap. 7).
-
-| Evento | Dove nasce | Significato |
-|---|---|---|
-| `ARRIVE` | `make_runnable` | un processo entra per la prima volta in coda |
-| `RUN` | `scheduler` | un processo riceve la CPU |
-| `PREEMPT` / `YIELD` | `yield` | perde la CPU / la cede |
-| `BLOCK` / `WAKE` | `sleep` / `make_runnable` | si blocca / torna pronto |
-| `EXEC`, `SPAWN`, `EXIT` | `kexec`, `kfork`, `kexit` | ciclo di vita |
-| `PRIO`, `BOOST`, `LOTTERY` | politiche MLFQ e lottery | decisioni della politica |
-
----
-
-## 10. Domande di ripasso
-
-1. Perché il kernel viene collegato all'indirizzo `0x80200000` e non a `0x80000000`?
-2. Che cosa succederebbe se `_entry` non azzerasse la `.bss`?
-3. Qual è la differenza tra `trapframe` e `context`? Chi salva ciascuno?
-4. Perché `usertrap` aggiunge 4 a `epc` per le chiamate di sistema ma non per il timer?
-5. Il primo processo non è creato da `fork`: come arriva in modalità utente?
-6. Perché la memoria di un processo terminato si libera in `wait` e non in `exit`?
-7. Come fa un programma a non poter leggere la memoria del kernel, se il kernel è mappato nella sua tabella?
-8. In quale funzione una politica decide di togliere la CPU a un processo? E chi la chiama?
-9. Perché nel blocco 1 non servono lock?
-10. Perché `uservec` comincia con `csrrw a0, sscratch, a0` invece di salvare subito i registri?
-11. Perché `usertrap` come prima cosa scrive `kernelvec` in `stvec`?
-12. La memoria dell'utente è mappata anche mentre gira il kernel: perché `sys_write` usa `copyin` invece di leggere direttamente `buf`?
-13. Dopo `csrw satp` in `kvminit` la paginazione è attiva: perché l'istruzione successiva viene trovata, invece di causare una page fault?
-14. All'avvio ci sono 32137 pagine libere, con la shell al prompt 32115. Da dove viene la differenza?
-15. Che cosa succede se un programma esegue `ecall` con `a7` = 99?
-16. Perché `console_poll` legge la UART solo quando qualcuno è in attesa di input?
-17. Quali interrupt sono abilitati in GlassOS? Come arriva al kernel un tasto premuto?
-
-<details>
-<summary><b>Soluzioni</b></summary>
-
-1. Perché da `0x80000000` a circa `0x80060000` c'è OpenSBI, che protegge la
-   propria memoria. Per convenzione OpenSBI salta a `0x80200000` (lo si vede
-   nella riga "Domain0 Next Address" all'avvio).
-2. Le variabili globali partirebbero con valori casuali: per esempio la free
-   list di `kalloc` o gli stati dei processi in `procs[]`. Il C garantisce che
-   le globali partano da zero, e qui non c'è un sistema operativo sotto che lo faccia.
-3. Il `trapframe` contiene tutti i registri del programma utente e lo salva
-   `uservec` quando il programma entra nel kernel. Il `context` contiene solo
-   i 14 registri callee-saved del kernel e lo salva `swtch` quando il kernel
-   cede la CPU a un altro processo.
-4. Dopo una chiamata di sistema il programma deve riprendere dall'istruzione
-   **successiva** a `ecall` (ogni istruzione è lunga 4 byte). Con il timer il
-   programma è stato interrotto a metà del lavoro e deve rieseguire proprio
-   l'istruzione che non aveva ancora eseguito.
-5. `userinit()` crea la `struct proc` e carica `init` con `kexec()`. Il suo
-   `context` ha `ra = forkret`, quindi al primo `swtch` lo scheduler
-   "ritorna" in `forkret()`, che chiama `usertrapret()`: questo esegue `sret`
-   verso l'indirizzo di partenza del programma.
-6. Durante `exit` il processo è ancora in esecuzione e usa la propria tabella
-   delle pagine (è quella scritta in `satp`) e il proprio stack del kernel.
-   Non può liberarli mentre li sta usando: lo fa il padre in `wait`.
-7. Le pagine del kernel non hanno il bit **U**. L'hardware genera un'eccezione
-   se il codice in modalità utente accede a una pagina senza U, e il kernel
-   termina il processo.
-8. Nella funzione `tick` della politica (per esempio `tick` in
-   `sched_rr.c`). La chiama `usertrap` in `trap.c` a ogni interrupt del timer;
-   se restituisce 1, `usertrap` chiama `yield()`.
-9. C'è una sola CPU, e il kernel gira con gli interrupt spenti, tranne nel
-   ciclo idle dello scheduler, dove non tocca strutture condivise. Quindi due
-   esecuzioni del codice del kernel non possono mai sovrapporsi. Nel blocco 3,
-   con più CPU, questa garanzia sparisce.
-10. Per salvare i registri serve un registro che contenga l'indirizzo del
-    trapframe, ma tutti e 31 contengono valori del programma che non si
-    possono perdere. `csrrw` scambia in un'unica istruzione `a0` con
-    `sscratch`, dove `usertrapret` aveva messo l'indirizzo del trapframe: ora
-    `a0` punta al trapframe e il vecchio `a0` è al sicuro in `sscratch`.
-11. Perché `uservec` vale solo per le trap che arrivano da U-mode: presume che
-    `sscratch` contenga il trapframe e che si debba cambiare stack. Se nel
-    kernel avvenisse una trap con `stvec` ancora uguale a `uservec`, il kernel
-    sovrascriverebbe il trapframe con i propri registri. `kernelvec` invece
-    salva sullo stack corrente.
-12. Per sicurezza: `buf` potrebbe essere un indirizzo del kernel (mappato in
-    ogni processo) e il kernel finirebbe per leggere o scrivere memoria
-    riservata per conto del programma. `copyin` accetta solo indirizzi del
-    gigabyte utente con i bit `U` e `R`. In più, con `sstatus.SUM` = 0, la
-    modalità S non può accedere alle pagine con bit `U`.
-13. Perché la RAM è mappata con mappatura identica: il `pc` era un indirizzo
-    fisico, e lo stesso numero come indirizzo virtuale porta alla stessa
-    pagina fisica.
-14. 22 pagine: 1 per `kernel_pt`; 10 per `init` (4 di tabelle, codice,
-    costanti, 4 di stack); 11 per `sh` (le stesse più una pagina di dati).
-    La copia di `init` fatta da `fork` per creare la shell è stata liberata
-    da `exec("sh")`.
-15. `syscall()` non trova il numero nello `switch`: stampa
-    `unknown system call`, mette -1 in `tf->a0` e il programma continua.
-    Il kernel non si fida mai dei valori che arrivano dal programma.
-16. Così i caratteri scritti mentre gira un job restano nella coda della UART
-    e arrivano alla shell nell'ordine giusto quando chiede la riga
-    successiva. Se il kernel li leggesse sempre, dovrebbe conservarli in un
-    buffer suo e farne l'eco nel mezzo dell'output del job.
-17. Solo l'interrupt del timer (bit `STIE` di `sie`). Un tasto non genera
-    interrupt: il byte resta nella UART finché `console_poll`, chiamata da
-    `clockintr` a ogni tick, non lo legge da `RHR`. È polling, con un ritardo
-    massimo di 10 ms.
-
-</details>
+| Termine | Significato |
+|---|---|
+| **allotment** | in MLFQ, il tempo che un job può usare a un livello prima di scendere (§5.8) |
+| **`.bss`** | sezione del kernel con le variabili globali non inizializzate; `_entry` la azzera (§2.3) |
+| **boost** | in MLFQ, il ritorno periodico di tutti i job al livello 0 (§5.8) |
+| **canale** (`chan`) | l'indirizzo su cui un processo dorme in `sleep`; `wakeup` sveglia chi dorme su quel canale (§3.6) |
+| **cancello** | meccanismo della shell per far arrivare più job nello stesso tick (§5.4) |
+| **context** | i 14 registri del kernel salvati da `swtch` (§4.7) |
+| **CSR** | Control and Status Register: registri speciali come `stvec`, `sepc`, `satp` (§4.3) |
+| **device tree** | descrizione dell'hardware che OpenSBI passa in `a1`; GlassOS non la legge |
+| **`ecall`** | istruzione che provoca una trap verso il livello superiore: chiamata di sistema dal programma, chiamata a OpenSBI dal kernel |
+| **gigapagina** | voce della tabella radice Sv39 che mappa 1 GB in un colpo solo (§6.5) |
+| **HELD** | stato di un processo trattenuto dal cancello (§5.4) |
+| **identity mapping** | mappatura con indirizzo virtuale = indirizzo fisico (§6.5) |
+| **M, S, U-mode** | modalità Machine (firmware), Supervisor (kernel), User (programmi) (§1.1) |
+| **OpenSBI** | il firmware in M-mode: avvia la macchina e offre al kernel timer e spegnimento (§2.1) |
+| **oracolo** | la durata dei job che la shell dichiara a SJF e STCF (§5.6) |
+| **PMP** | Physical Memory Protection: con essa OpenSBI rende la propria memoria inaccessibile al kernel (§6.2) |
+| **PTE** | Page Table Entry: voce della tabella delle pagine, con indirizzo fisico e bit `V R W X U A D` (§6.5) |
+| **quanto** | il tempo massimo di CPU in un turno, in tick (RR, MLFQ, lottery) |
+| **`satp`** | CSR che indica la tabella delle pagine in uso e la modalità Sv39 (§6.5) |
+| **SBI** | Supervisor Binary Interface: l'interfaccia tra kernel e OpenSBI |
+| **`sret`** | istruzione di ritorno da una trap: torna alla modalità salvata in `SPP` (§4.4) |
+| **Sv39** | lo schema di paginazione RISC-V a 3 livelli e indirizzi virtuali di 39 bit (§6.5) |
+| **tick** | intervallo tra due interrupt del timer: 10 ms |
+| **trap** | passaggio al kernel causato da chiamata di sistema, interrupt o eccezione (§4) |
+| **trapframe** | i registri utente salvati da `uservec` a ogni trap (§4.5) |
+| **UART** | la porta seriale da cui passano input e output (§7.4) |
+| **zombie** | processo terminato il cui padre non ha ancora chiamato `wait` (§3.3) |

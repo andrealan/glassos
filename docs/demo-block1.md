@@ -181,7 +181,7 @@ Same workload, but with `boost=20`.
 > homework simulators: under each chart there is the command to check it."
 
 For those who want to dig deeper: the README explains the code, and the
-[internals handout](internals-block1.md) describes boot and the main files.
+[internals handout](internals-block1.md) explains how everything works inside, section by section, in OSTEP's order.
 The suggested reading order starts from `kernel/proc.h` and `kernel/trap.c`.
 
 ## If something goes wrong
