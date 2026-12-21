@@ -176,7 +176,7 @@ long vmctl(int key, long a, long b)
     segshowmode();
     return swapctl(key, a, b);
   }
-  if (key >= SC_SEGMODE && key <= SC_COMPACT)
+  if (key >= SC_SEGMODE && key <= SC_SEGFIT)
     return segctl(key, a, b);
   return swapctl(key, a, b);   // the swap keys: kernel/swap.c
 }

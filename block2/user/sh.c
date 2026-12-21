@@ -52,6 +52,7 @@ static void help(void)
          "                   TLB model: N entries for heap pages (0 = off), policy, ASIDs\n"
          "  vm seg=off|bb|on [asize=KB]\n"
          "                   next programs: paging, base and bounds (address space of asize KB), segments\n"
+         "  vm fit=first|best|worst|next   placement policy of the segment memory\n"
          "  segs [PID]       segment table of a process; without PID, the segment memory\n"
          "  xlate PID ADDR   translate with base and bounds or the segment table\n"
          "  compact          move the segments together (compaction)\n"
@@ -77,6 +78,7 @@ static void help(void)
          "  tlb array N SIZE OFF  an array of N elements of SIZE bytes, from OFF bytes into a page\n"
          "  seginfo          its own segments, and a few addresses translated\n"
          "  hold KB T [W [compact]]  wait W ticks, grow the heap by KB, hold it for T ticks\n"
+         "  falloc [-p BEST|WORST|FIRST] [-l ORDER] [-C] -A +10,-0,...  a free-list allocator, as malloc.py\n"
          "  A & B & C        start A, B and C together (they arrive in the same tick)\n"
          "  t=N prog ...     give prog N lottery tickets\n");
 }
@@ -122,6 +124,7 @@ static void cmd_sched(int argc, char **argv)
 static const char *replnames[RP_COUNT] = { "fifo", "lru", "opt", "clock", "random" };
 static const char *tlbnames[TP_COUNT] = { "lru", "fifo", "random" };
 static const char *segnames[3] = { "off", "bb", "on" };
+static const char *fitnames[FIT_COUNT] = { "first", "best", "worst", "next" };
 
 static void cmd_vm(int argc, char **argv)
 {
@@ -144,6 +147,10 @@ static void cmd_vm(int argc, char **argv)
         for (int k = 0; k < 3; k++)
           if (strcmp(v, segnames[k]) == 0)
             r = segmode = k;
+      } else if (strcmp(argv[i], "fit") == 0) {
+        for (int k = 0; k < FIT_COUNT; k++)
+          if (strcmp(v, fitnames[k]) == 0)
+            r = sysctl(SC_SEGFIT, k, 0);
       } else if (strcmp(argv[i], "asize") == 0) {
         r = asize = atoi(v);
       } else if (strcmp(argv[i], "tlb") == 0) {
@@ -163,7 +170,7 @@ static void cmd_vm(int argc, char **argv)
     }
     if (r < 0)
       printf("vm: invalid parameter '%s' (lazy=0|1 frames=N replace=fifo|lru|opt|clock|random disk=T seed=N\n"
-             "    tlb=N tlbreplace=lru|fifo|random asid=0|1 seg=off|bb|on asize=KB)\n", argv[i]);
+             "    tlb=N tlbreplace=lru|fifo|random asid=0|1 seg=off|bb|on asize=KB fit=first|best|worst|next)\n", argv[i]);
   }
   if (segmode >= 0 || asize) {
     long r = sysctl(SC_SEGMODE, segmode >= 0 ? segmode : SEG_BB, asize);

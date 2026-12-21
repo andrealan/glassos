@@ -1,0 +1,32 @@
+# Lecture 6 - Free-space management (OSTEP ch. 17)
+# falloc: a free list kept inside real memory (taken with sbrk), with the
+# options and the output of the homework's malloc.py. The same operations
+# with best, worst and first fit:
+falloc -p BEST -A +10,+20,+5,-1,+15,-0,+3,-2,+30,+8,-4,+2
+falloc -p WORST -A +10,+20,+5,-1,+15,-0,+3,-2,+30,+8,-4,+2
+falloc -p FIRST -A +10,+20,+5,-1,+15,-0,+3,-2,+30,+8,-4,+2
+# Coalescing: three free chunks of 10 next to each other are not one of
+# 30 until they are merged (-C).
+falloc -S 30 -p FIRST -A +10,+10,+10,-0,-1,-2,+25
+falloc -S 30 -p FIRST -C -A +10,+10,+10,-0,-1,-2,+25
+# 1000 random operations on a heap of 1000 units: without and with coalescing.
+falloc -S 1000 -p BEST -n 1000 -r 30
+falloc -S 1000 -p WORST -n 1000 -r 30
+falloc -S 1000 -p FIRST -n 1000 -r 30
+falloc -S 1000 -p BEST -C -n 1000 -r 30
+falloc -S 1000 -p WORST -C -n 1000 -r 30
+falloc -S 1000 -p FIRST -C -n 1000 -r 30
+# Coalescing only merges neighbours in the list: with the list sorted by size
+# it hardly works.
+falloc -S 1000 -p FIRST -l SIZESORT- -C -n 1000 -r 30
+# The same policies in the kernel, for the segment memory (lecture 5). Five
+# processes fill it, taking their heap at t=1..5; two of them exit about 10
+# ticks later and leave two holes. At t=20 one process asks for 80 KB, at
+# t=30 another for 220 KB: only best fit keeps a hole big enough for it.
+vm seg=on fit=first
+hold 200 60 1 & hold 220 10 2 & hold 200 60 3 & hold 100 10 4 & hold 88 60 5 & hold 80 60 20 show & hold 220 0 30 show
+vm fit=best
+hold 200 60 1 & hold 220 10 2 & hold 200 60 3 & hold 100 10 4 & hold 88 60 5 & hold 80 60 20 show & hold 220 0 30 show
+vm fit=worst
+hold 200 60 1 & hold 220 10 2 & hold 200 60 3 & hold 100 10 4 & hold 88 60 5 & hold 80 60 20 show & hold 220 0 30 show
+vm seg=off fit=first

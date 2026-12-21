@@ -17,7 +17,7 @@
 //                heap, rw-, grows with sbrk) and stack (rw-, grows down).
 //
 // The blocks come from "segment memory", a contiguous area of 1 MB set
-// aside at boot and handed out first fit. Holes between blocks are
+// aside at boot and handed out first fit (or best, worst, next fit: "vm fit="). Holes between blocks are
 // external fragmentation (ch. 16.6): "compact" moves the blocks together.
 #include "defs.h"
 #include "riscv.h"
@@ -42,24 +42,54 @@ int inarena(uint64 pa)
 
 static uint64 pageaddr(int i) { return arena + (uint64)i * PGSIZE; }
 
-// First fit: the first hole of n pages. -1 if there is none.
+// Placement policies (OSTEP ch. 17.3): which hole a block of n pages goes in.
+int seg_fit = FIT_FIRST;
+static const char *fitname[] = { "first", "best", "worst", "next" };
+static int rover;   // next fit: where the last search ended
+
+// The block goes at the start of the hole the policy chooses. -1 if no
+// hole is big enough. Next fit is first fit that starts looking where the
+// last search ended, and wraps around.
 static int arenaalloc(int n, pagetable_t pt, int s)
 {
-  for (int i = 0; i + n <= NARENA; i++) {
-    int j = 0;
-    while (j < n && !owner[i + j])
-      j++;
-    if (j == n) {
-      for (j = 0; j < n; j++) {
-        owner[i + j] = pt;
-        ownseg[i + j] = s;
-        memset((void *)pageaddr(i + j), 0, PGSIZE);
-      }
-      return i;
+  int hstart[NARENA], hlen[NARENA], nh = 0;
+  for (int i = 0; i < NARENA;) {   // the holes, in address order
+    if (owner[i]) {
+      i++;
+      continue;
     }
-    i += j;   // skip the hole that was too small
+    hstart[nh] = i;
+    while (i < NARENA && !owner[i])
+      i++;
+    hlen[nh] = i - hstart[nh];
+    nh++;
   }
-  return -1;
+  int first = 0;
+  if (seg_fit == FIT_NEXT)
+    while (first < nh && hstart[first] < rover)
+      first++;
+  int pick = -1, picklen = 0;
+  for (int k = 0; k < nh; k++) {
+    int h = (first + k) % nh;
+    if (hlen[h] < n)
+      continue;
+    if (pick < 0 || (seg_fit == FIT_BEST && hlen[h] < picklen) ||
+        (seg_fit == FIT_WORST && hlen[h] > picklen)) {
+      pick = hstart[h];
+      picklen = hlen[h];
+      if (seg_fit == FIT_FIRST || seg_fit == FIT_NEXT)
+        break;
+    }
+  }
+  if (pick < 0)
+    return -1;
+  for (int j = 0; j < n; j++) {
+    owner[pick + j] = pt;
+    ownseg[pick + j] = s;
+    memset((void *)pageaddr(pick + j), 0, PGSIZE);
+  }
+  rover = (pick + n) % NARENA;
+  return pick;
 }
 
 static void arenafree(int i, int n)
@@ -283,8 +313,8 @@ int segcompact(void)
 static void showarena(void)
 {
   int holes, largest, free = freestats(&holes, &largest);
-  kprintf("segment memory 0x%lx-0x%lx: %d pages of 4 KB, first fit\n", arena,
-          arena + NARENA * PGSIZE, NARENA);
+  kprintf("segment memory 0x%lx-0x%lx: %d pages of 4 KB, %s fit\n", arena,
+          arena + NARENA * PGSIZE, NARENA, fitname[seg_fit]);
   // One character per page: the pid's letter (a = pid 1), '.' if free.
   for (int i = 0; i < NARENA; i += 64) {
     char line[65];
@@ -407,6 +437,8 @@ void segshowmode(void)
     kprintf("segments: base and bounds, address space %d KB (asize=)\n", bb_pages * 4);
   else
     kprintf("segments: on (code, heap, stack)\n");
+  if (mem_seg != SEG_OFF)
+    kprintf("segment memory: %s fit (vm fit=first|best|worst|next)\n", fitname[seg_fit]);
 }
 
 long segctl(int key, long a, long b)
@@ -438,6 +470,12 @@ long segctl(int key, long a, long b)
     if (!(p = findproc(a)) || !p->segs.mode)
       return -1;
     return xlate(p, b);
+  case SC_SEGFIT:
+    if (a < 0 || a >= FIT_COUNT)
+      return -1;
+    seg_fit = a;
+    rover = 0;
+    return 0;
   case SC_COMPACT: {
     int moved = segcompact();
     trace("COMPACT pages=%d", moved);

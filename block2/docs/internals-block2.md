@@ -12,8 +12,8 @@ for those parts. This handout describes only what is new.
 
 **Status:** lectures 4 (address space and memory API), 5 (base and bounds,
 segmentation), 7 (paging and multi-level tables), 8 (the TLB) and 9
-(swapping and replacement policies) are ready. Free-space management
-(lecture 6) will follow. The sections follow the order in which the
+(swapping and replacement policies) are ready, and with lecture 6
+(free-space management) block 2 is complete. The sections follow the order in which the
 mechanisms are built, not the order of the book: the TLB comes after swap
 because its model uses a mechanism of swap (§5.3), and base and bounds and
 segmentation come last because GlassOS builds them on paging (§7.1).
@@ -28,7 +28,8 @@ segmentation come last because GlassOS builds them on paging (§7.1).
 5. [Swapping: mechanisms and policies](#5-swapping-mechanisms-and-policies-ch-21-and-22) (ch. 21 and 22)
 6. [The TLB](#6-the-tlb-ch-19) (ch. 19)
 7. [Base and bounds and segmentation](#7-base-and-bounds-and-segmentation-ch-15-and-16) (ch. 15 and 16)
-8. [Review questions](#8-review-questions)
+8. [Free-space management](#8-free-space-management-ch-17) (ch. 17)
+9. [Review questions](#9-review-questions)
 
 Appendices: [A. New and changed files](#appendix-a-new-and-changed-files) ·
 [B. New system calls, keys and events](#appendix-b-new-system-calls-keys-and-events)
@@ -52,6 +53,7 @@ process, and shows it:
 | a process can use all the free memory | with `vm frames=N` the heap gets N frames: the other pages go to **swap**, and a replacement policy chooses which |
 | the TLB is invisible | with `vm tlb=N` a **model of the TLB** counts hits and misses of the heap pages |
 | only paging | with `vm seg=bb` or `seg=on` new programs use **base and bounds** or **segments**, built on contiguous memory |
+| `malloc` is a black box | `falloc` shows the free list of a real heap, with the policies and the output of `malloc.py`; `vm fit=` chooses the policy of the segment memory |
 
 Block 2's boot output has four more lines:
 
@@ -183,14 +185,16 @@ Each call produces the event `SBRK pid=.. old=.. new=..` in the trace.
 
 - free blocks form a circular list sorted by address; each block starts with
   a 16-byte header (pointer to the next block and size);
-- `malloc` picks the first block that is big enough (**first fit**) and
-  splits it, handing the program the *tail* of the block;
+- `malloc` picks the first block that is big enough, starting where the
+  last search stopped (**next fit**, see §8.1), and splits it, handing the
+  program the *tail* of the block;
 - `free` puts the block back in the list and joins it with free neighbors
   (**coalescing**);
 - if no block is big enough, `morecore` asks the kernel for at least 4 KB with `sbrk`.
 
-Lecture 6 will turn this part into a plugin with first, best and worst fit,
-like the `malloc.py` simulator.
+The policies of chapter 17 (first, best, worst fit, the order of the list,
+coalescing) can be tried with `falloc`, which has the options and the output
+of the `malloc.py` simulator (§8).
 
 ### 2.4 How to see it
 
@@ -787,7 +791,8 @@ table here only reproduces what the hardware of ch. 15-16 would compute,
 and `xlate` shows it, address by address.
 
 The blocks come from the **segment memory**: 1 MB of contiguous RAM set
-aside at boot, given out first fit (the first hole big enough):
+aside at boot, given out first fit (the first hole big enough) unless
+`vm fit=` chooses another policy (§8.6):
 
 ```
 [boot] seg      ch. 15-17 segment memory 0x87aff000-0x87bff000 (1024 KB) for base and bounds and segments
@@ -919,7 +924,7 @@ free: 240 KB in 1 hole, the largest 240 KB
 
 64 pages copied to satisfy one request: compaction works, but it is
 expensive, and the book suggests better placement policies instead
-(first fit, best fit, worst fit: lecture 6).
+(first fit, best fit, worst fit: §8).
 
 ### 7.5 Fork, exec and exit
 
@@ -938,7 +943,200 @@ expensive, and the book suggests better placement policies instead
 | `SEGFAIL ... pages= free= largest=` | no hole is big enough |
 | `COMPACT pages=` | after a compaction: the pages moved |
 
-## 8. Review questions
+## 8. Free-space management (ch. 17)
+
+> **In short.** OSTEP ch. 17 (free-space management).
+> Files: `user/falloc.c`, `user/umalloc.c`, `kernel/seg.c` (`arenaalloc`). Demo: [`demos/freespace.txt`](../demos/freespace.txt).
+> Commands: `vm fit=first|best|worst|next`. Programs: `falloc`, `hold ... show`.
+
+### 8.1 The idea, and the three allocators of GlassOS
+
+Whoever hands out memory of **variable size** must keep track of the free
+pieces, choose which one to use for each request, and put back together the
+ones that are given back. If it chooses badly the free memory breaks into
+pieces too small to be used: **external fragmentation**. Chapter 17 studies
+the policies (best, worst, first and next fit), the order of the list and
+coalescing.
+
+GlassOS has three allocators, and only two have this problem:
+
+| Allocator | What it hands out | Free space | Policy |
+|---|---|---|---|
+| `kalloc` (kernel) | pages of 4 KB, all the same | a list of pages | the first in the list: any page will do, so no external fragmentation |
+| `malloc` (`user/umalloc.c`) | bytes, in units of 16, inside the heap | a circular list sorted by address, inside the free blocks | **next fit**, with splitting and coalescing (K&R) |
+| segment memory (`kernel/seg.c`) | blocks of contiguous pages for segments | the holes between the blocks | `vm fit=first\|best\|worst\|next` (§8.6) |
+
+`malloc` is the allocator of Kernighan and Ritchie: `freep` remembers where
+the last search stopped, and the next one starts from there. This is
+**next fit**: the searches spread over the whole list instead of always
+going through the small pieces left at its start.
+
+### 8.2 `falloc`: a free list in real memory
+
+To try the policies of chapter 17 GlassOS has `falloc`, a user program that
+manages a heap taken with `sbrk` with the options and the output of the
+homework's simulator, `malloc.py`:
+
+```
+falloc [-S size] [-b base] [-H header] [-a align] [-p BEST|WORST|FIRST]
+       [-l ADDRSORT|SIZESORT+|SIZESORT-|INSERT-FRONT|INSERT-BACK] [-C]
+       -A +10,-0,+20,...      the operations, as malloc.py -A
+   or  -n ops [-r range] [-P percent] [-s seed]    random operations
+```
+
+The difference from the simulator is that the memory is real:
+
+- the heap is `S` **units of 16 bytes**; addresses are printed as
+  `base` + unit, so that they match `malloc.py`;
+- the free list lives **inside the free memory**, as in §17.2: each free
+  chunk starts with a `struct node { size, next }`, and a unit of 16 bytes
+  is exactly the room for one node. The list costs no extra memory;
+- with `-H` greater than 0 each allocated chunk starts with a
+  `struct header { size, magic }` (Figure 17.2): `free` reads the size there
+  and checks the magic number, so a wrong pointer is refused. With `-H 0`
+  the sizes are kept in a table, as `malloc.py` does;
+- the data of each chunk is filled with `0xa5`, and `free` checks that it is
+  still there: if the free list had overwritten an allocated chunk, it would
+  show.
+
+An allocation goes through the list counting the elements it looks at,
+chooses a chunk with the policy, and **splits** it: the rest stays in the
+list in the same place, or the chunk leaves the list if it fits exactly. A
+`free` puts the chunk back in the order chosen with `-l` and, with `-C`,
+merges the neighbors in the list that are also neighbors in memory.
+
+The output is the same as `malloc.py -c`, line by line: we compared ten
+configurations (the three policies, the five orders of the list, with and
+without coalescing, headers and alignment). Each run ends with the command
+to repeat it in the simulator:
+
+```
+Same operations in OSTEP (vm-freespace):
+  ./malloc.py -S 100 -b 1000 -H 0 -a -1 -p BEST -l ADDRSORT -A +10,+20,+5,-1,+15,-0,+3,-2,+30,+8,-4,+2 -c
+```
+
+### 8.3 Best, worst and first fit on the same operations
+
+The demo runs the same 12 operations on a heap of 100 units with the three
+policies. The first four are the same for all; the differences start with
+`Alloc(15)`, when the list holds a chunk of 20 and one of 65:
+
+```
+policy BEST:  ptr[3] = Alloc(15) returned 1010 (searched 2 elements)
+              Free List [ Size 2 ]: [ addr:1025 sz:5 ][ addr:1035 sz:65 ]
+policy WORST: ptr[3] = Alloc(15) returned 1035 (searched 2 elements)
+              Free List [ Size 2 ]: [ addr:1010 sz:20 ][ addr:1050 sz:50 ]
+policy FIRST: ptr[3] = Alloc(15) returned 1010 (searched 1 elements)
+              Free List [ Size 2 ]: [ addr:1025 sz:5 ][ addr:1035 sz:65 ]
+```
+
+Best fit takes the smallest chunk that is big enough, worst fit the
+largest, first fit the first one it finds. Best and worst must look at the
+whole list; first fit stops early. At the end:
+
+| Policy | Last allocation (`Alloc(2)`) | Final free list |
+|---|---|---|
+| BEST | 1008, the exact chunk of 2 | 4 chunks: 3, 2, 5, 35 |
+| WORST | 1083, cut from the largest | 5 chunks: 10, 12, 5, 3, 15 |
+| FIRST | 1000, cut from the first chunk | 5 chunks: 1, 7, 5, 5, 27 |
+
+Worst fit keeps no large chunk: by always cutting the largest, it
+consumes exactly the chunks that would serve a large request.
+
+### 8.4 Coalescing
+
+Without coalescing, memory given back stays in pieces. With 30 units,
+three allocations of 10 and three frees:
+
+```
+falloc -S 30 -p FIRST -A +10,+10,+10,-0,-1,-2,+25
+Free List [ Size 3 ]: [ addr:1000 sz:10 ][ addr:1010 sz:10 ][ addr:1020 sz:10 ]
+ptr[3] = Alloc(25) returned -1 (searched 3 elements)
+```
+
+All the memory is free, but the request for 25 fails: three chunks of 10
+are not one of 30. With `-C` each `free` merges the chunk with its
+neighbors:
+
+```
+Free(ptr[1])            Free List [ Size 1 ]: [ addr:1000 sz:20 ]
+Free(ptr[2])            Free List [ Size 1 ]: [ addr:1000 sz:30 ]
+ptr[3] = Alloc(25) returned 1000 (searched 1 elements)
+```
+
+Coalescing is easy when the list is sorted by address (`ADDRSORT`): the
+neighbors in memory are also neighbors in the list, so one look at the next
+element is enough. With another order the merge does not see them.
+
+### 8.5 1000 random operations
+
+The demo then runs 1000 random operations (sizes from 1 to 30, half
+allocations and half frees) on a heap of 1000 units. The random numbers
+come from `falloc`'s own generator, so they are not the ones of
+`malloc.py -s`: these runs are compared between policies, not with the
+simulator.
+
+| `falloc -S 1000 -n 1000 -r 30` | Failed | Elements searched per allocation | Free list at the end |
+|---|---|---|---|
+| `-p BEST` | 35 of 531 | 105 | 188 chunks, 663 units free, the largest 20 |
+| `-p WORST` | 418 of 709 | 182 | 281 chunks, **1000** units free, the largest 7 |
+| `-p FIRST` | 58 of 531 | 98 | 276 chunks, 938 units free, the largest 20 |
+| `-p BEST -C` | 14 of 531 | 8 | 16 chunks, 281 units free, the largest 74 |
+| `-p WORST -C` | 18 of 531 | 11 | 22 chunks, 311 units free, the largest 31 |
+| `-p FIRST -C` | 12 of 531 | 5 | 25 chunks, 184 units free, the largest 28 |
+| `-p FIRST -l SIZESORT- -C` | 380 of 690 | 111 | 263 chunks, 1000 units free, the largest 7 |
+
+(The number of allocations changes when many fail, because a random `free`
+can only free what is allocated.)
+
+- Without coalescing the list fills with small pieces: hundreds of chunks,
+  and every allocation goes through about a hundred of them.
+- Worst fit without coalescing is the worst case: at the end **all** the
+  heap is free, in 281 pieces of at most 7 units, and 418 requests have
+  failed. It is pure external fragmentation.
+- Coalescing changes everything: about 20 chunks, few failures, and searches
+  of 5-11 elements. With coalescing the three policies are close.
+- Coalescing needs the list sorted by address. With `SIZESORT-` the
+  neighbors in memory are almost never neighbors in the list, and the
+  result is like having no coalescing. And first fit on a list sorted by
+  decreasing size takes the largest chunk: it *is* worst fit.
+
+### 8.6 The policies in the kernel: `vm fit=`
+
+The segment memory of §7 is also an allocator of variable size, and
+`vm fit=first|best|worst|next` chooses its policy (`SC_SEGFIT`, Appendix B).
+`arenaalloc` builds the list of holes in address order and chooses one;
+next fit starts from the first hole after the end of the previous
+allocation.
+
+The demo builds the same situation for every policy. Five `hold`s take
+their heap at t=1..5 (200, 220, 200, 100 and 88 KB); those of 220 and 100 KB
+exit after 10 ticks, leaving a hole of 224 KB and one of 104 KB (the heap
+has one more page than requested). At t=20 a process asks for 80 KB, at
+t=30 another for 220 KB:
+
+```
+vm seg=on fit=best
+hold 200 60 1 & hold 220 10 2 & hold 200 60 3 & hold 100 10 4 & hold 88 60 5 & hold 80 60 20 show & hold 220 0 30 show
+```
+
+| `vm fit=` | Where the 80 KB go | Free after them | 220 KB at t=30 |
+|---|---|---|---|
+| `first` | the hole of 224 KB, the first | 316 KB in 6 holes, the largest 140 | `sbrk(220 KB) failed: no hole is big enough` |
+| `best` | the hole of 104 KB, the smallest that fits | 316 KB in 6 holes, the largest **224** | `220 KB of heap` |
+| `worst` | the hole of 224 KB, the largest | the largest 140 | fails |
+| `next` | the hole of 224 KB, the first after the last allocation | the largest 140 | fails |
+
+The free memory is the same, 316 KB, in all four cases; what changes is
+*how* it is cut. Best fit keeps the large hole whole and leaves a sliver of
+20 KB instead. This is not a general victory: with other requests
+(question 28) best fit loses, and the chapter's point is that no policy is
+the best for every sequence.
+
+The map letters are `'a' + (pid-1) % 26`: after `z` they start again from
+`a`.
+
+## 9. Review questions
 
 1. What is the difference between a region and a page present in the page table? How can there be one without the other?
 2. Why, after a resolved page fault, does the program repeat the same instruction, while after a system call it continues from the next one?
@@ -963,6 +1161,12 @@ expensive, and the book suggests better placement policies instead
 21. Translate by hand the address `0x7ffff000` with the segment table of §7.3. Why is the offset negative?
 22. In the fragmentation demo there are 540 KB free and a request for 300 KB fails. How is it possible? What does compaction cost?
 23. When the kernel moves a segment (`SEGMOVE`), what changes for the process, and what does not?
+24. `kalloc` also keeps a free list, but it never has external fragmentation. Why? Where is the free list of `falloc` kept, and how much memory does it cost?
+25. In §8.3 `Alloc(15)` searches 2 elements with best and worst fit and 1 with first fit. Why? Which policy keeps the large chunks for later?
+26. In §8.4 30 units are free and `Alloc(25)` fails. Why? Why is coalescing simple with `ADDRSORT` and almost useless with `SIZESORT-`?
+27. Without coalescing, worst fit ends with the whole heap free and 418 failed requests. How is it possible?
+28. In §8.6 best fit is the only one that satisfies the request of 220 KB. Find holes and requests for which best fit fails and first fit does not.
+29. `malloc` in `umalloc.c` uses next fit. What does it gain compared with first fit, and what can it lose?
 
 <details>
 <summary><b>Answers</b></summary>
@@ -1058,6 +1262,38 @@ expensive, and the book suggests better placement policies instead
     its pointers, stay the same. The base of the segment changes, and with
     it the physical address of every page (the PTEs). This is what makes
     relocation possible (ch. 15.3).
+24. `kalloc` hands out pages that are all the same size: any free page
+    satisfies any request, so the free memory is never "in the wrong
+    pieces". External fragmentation needs requests of variable size. The free
+    list of `falloc`, like that of `malloc`, lives inside the free chunks
+    themselves (a `struct node` at the start of each one): it costs no extra
+    memory, and this is why a unit (16 bytes) is the smallest chunk.
+25. Best and worst fit must look at the whole list to know which chunk is
+    the smallest or the largest; first fit stops at the first that is big
+    enough, here the first one. Best fit keeps the large chunks, because it
+    uses the smallest that is enough; worst fit is the one that consumes
+    them.
+26. The memory is free, but in three chunks of 10 that the list keeps
+    separate: no chunk has 25 units. With the list sorted by address the
+    neighbors in memory are adjacent in the list, and one look at the next
+    element finds them. With `SIZESORT-` two neighbors in memory are almost
+    never next to each other in the list, so they are not merged.
+27. Worst fit always cuts the largest chunk: the large chunks become many
+    middle chunks, then many small ones. Without coalescing the pieces given
+    back are never put together again: at the end there are 281 chunks of at
+    most 7 units. All the heap is free, but a request for 8 units fails: it
+    is external fragmentation in its purest form.
+28. For example a hole of 200 KB followed by one of 150 KB, and the requests
+    100, 100, 150.
+    Best fit: the first 100 goes in the hole of 150 (50 left), the second in
+    the one of 200 (100 left), and 150 finds no hole. First fit: 100 and 100
+    both in the hole of 200, and 150 goes in the hole of 150. Best fit leaves
+    slivers that are too small; no policy wins on every sequence.
+29. The searches start where the previous one stopped, so they do not always
+    go through the small pieces left at the start of the list, and the
+    allocations spread over the whole heap: the searches are shorter. It can
+    lose because it also cuts the large chunks at the end of the heap, which
+    first fit would leave whole.
 
 </details>
 
@@ -1069,7 +1305,7 @@ expensive, and the book suggests better placement policies instead
 | `kernel/swap.c`, `kernel/swap.h` | **new**: frame table, swap device, `swapfault`, page-in and page-out, the swap keys |
 | `kernel/replace.c` | **new**: the replacement policies `fifo`, `lru`, `opt`, `clock`, `random` |
 | `kernel/tlb.c` | **new**: the TLB model: lookup, replacement, flush, ASIDs, the TLB keys |
-| `kernel/seg.c`, `kernel/seg.h` | **new**: segment memory, base and bounds, segments, growth, compaction, `segs` and `xlate` |
+| `kernel/seg.c`, `kernel/seg.h` | **new**: segment memory, base and bounds, segments, growth, compaction, `segs` and `xlate`; the placement policies first, best, worst and next fit (`arenaalloc`, the `fit` key) |
 | `kernel/proc.h` | `struct region`, `rg[NREGION]` and `nfaults` in `struct proc`; the hot page, the counters and the future references for swap |
 | `kernel/exec.c` | builds the regions from the ELF segments; frees the frames of the old image; with base and bounds the stack goes to the top of the block, then `segconvert` |
 | `kernel/proc.c` | `kfork` copies the regions and the segments; `freeproc` frees the frames; `scheduler` calls `tlbswitch` |
@@ -1077,11 +1313,12 @@ expensive, and the book suggests better placement policies instead
 | `kernel/trap.c` | page faults (`scause` 12, 13, 15) go to `userfault` |
 | `kernel/vm.c` | `walk` exported, `uvmunmap`, `userpage` allocates lazy pages; fork and exit know about pages in swap; pages of the segment memory are not given back to `kalloc` |
 | `kernel/syscall.c`, `kernel/sched.c` | three new calls; the memory keys go to `vmctl` |
-| `user/umalloc.c` | **new**: `malloc` and `free` |
-| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c`, `seginfo.c`, `hold.c` | **new**: the demo programs |
-| `user/sh.c` | `vm`, `vmmap`, `vtop`, `vmstat`, `segs`, `xlate`, `compact` commands |
+| `user/umalloc.c` | **new**: `malloc` and `free` (next fit, coalescing) |
+| `user/falloc.c` | **new**: a free list in real memory with the options and the output of `malloc.py` (§8.2) |
+| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c`, `seginfo.c`, `hold.c` | **new**: the demo programs (`hold ... show` prints the map of the segment memory) |
+| `user/sh.c` | `vm` (with `fit=`), `vmmap`, `vtop`, `vmstat`, `segs`, `xlate`, `compact` commands |
 | `tools/paging.py` | **new**: rebuilds the output of `paging-policy.py` from the `REF` events; `run.sh` calls it |
-| `demos/address-space.txt`, `segmentation.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 5, 7, 8 and 9 |
+| `demos/address-space.txt`, `segmentation.txt`, `freespace.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 5, 6, 7, 8 and 9 |
 
 ## Appendix B. New system calls, keys and events
 
@@ -1111,6 +1348,7 @@ Numbers 15 to 19 stay free for the labs.
 | `SC_SEGSHOW` (27) | `segs [PID]` | segment table of a process; with 0, the map of the segment memory |
 | `SC_XLATE` (28) | `xlate PID ADDR` | translation with base and bounds or with the segment table |
 | `SC_COMPACT` (29) | `compact` | compacts the segment memory; returns the pages moved |
+| `SC_SEGFIT` (30) | `vm fit=first\|best\|worst\|next` | policy of the segment memory: `FIT_FIRST` 0, `FIT_BEST` 1, `FIT_WORST` 2, `FIT_NEXT` 3 |
 
 | Event | When |
 |---|---|

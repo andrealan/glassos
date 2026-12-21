@@ -54,6 +54,7 @@
 #define SC_SEGSHOW 27   // print the segments of pid a (0: the segment memory)
 #define SC_XLATE   28   // translate address b of pid a with its base and bounds or segments
 #define SC_COMPACT 29   // compact the segment memory; returns the pages moved
+#define SC_SEGFIT  30   // a = placement policy of the segment memory (FIT_*)
 
 // Page replacement policies (OSTEP ch. 22)
 #define RP_FIFO    0
@@ -73,6 +74,13 @@
 #define SEG_OFF    0   // paging
 #define SEG_BB     1   // base and bounds
 #define SEG_ON     2   // segmentation: code, heap, stack
+
+// Placement policies of the segment memory (SC_SEGFIT).
+#define FIT_FIRST  0
+#define FIT_BEST   1
+#define FIT_WORST  2
+#define FIT_NEXT   3
+#define FIT_COUNT  4
 
 // Scheduling policies (OSTEP ch. 7, 8, 9)
 #define SP_FIFO     0

@@ -1,8 +1,8 @@
 // malloc and free on top of sbrk (OSTEP ch. 14 and 17).
 //
 // The free list of Kernighan & Ritchie: a circular list of free blocks,
-// sorted by address. malloc takes the first block big enough (first fit)
-// and splits it; free puts the block back and joins it with its neighbors
+// sorted by address. malloc takes the first block big enough, starting
+// where the last search stopped (next fit), and splits it; free puts the block back and joins it with its neighbors
 // (coalescing). Each block starts with a header holding its size.
 #include "user.h"
 
