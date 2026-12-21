@@ -1,0 +1,53 @@
+// System call numbers, shared by the kernel and user programs.
+#ifndef GLASSOS_SYSCALL_H
+#define GLASSOS_SYSCALL_H
+
+#define SYS_exit        1
+#define SYS_fork        2
+#define SYS_wait        3
+#define SYS_exec        4
+#define SYS_getpid      5
+#define SYS_write       6
+#define SYS_read        7
+#define SYS_sleep       8
+#define SYS_uptime      9
+#define SYS_yield      10
+#define SYS_getruntime 11
+#define SYS_sysctl     12
+#define SYS_ps         13
+#define SYS_halt       14
+// 15-19 are free for the labs (docs/lab-syscall.md).
+// Block 2: memory (OSTEP ch. 13-23)
+#define SYS_sbrk       20
+#define SYS_vmmap      21
+#define SYS_vtop       22
+#define SYS_COUNT      17   // how many system calls exist
+
+// Keys for sysctl(key, a, b): the kernel's "knobs".
+#define SC_POLICY   1   // a = policy (SP_*)
+#define SC_QUANTUM  2   // a = time quantum in ticks
+#define SC_ALLOT    3   // a = MLFQ allotment, in quanta
+#define SC_BOOST    4   // a = MLFQ boost period in ticks (0 = never)
+#define SC_SEED     5   // a = random number generator seed (lottery)
+#define SC_LEVELS   6   // a = number of MLFQ queues
+#define SC_TRACE    7   // a = 1 turns the trace on, 0 turns it off
+#define SC_GATE     8   // a = 1 holds new processes back, 0 lets them all arrive together
+#define SC_HINT     9   // a = pid, b = job length (the SJF/STCF "oracle")
+#define SC_TICKETS 10   // a = pid, b = lottery tickets
+#define SC_SHOW    11   // print the scheduler configuration
+#define SC_STAY    13   // a = 1: MLFQ resets the allotment after I/O (the old, gameable rule)
+#define SC_BURST   12   // a = CPU ticks the caller is about to use; returns the final runtime
+// Block 2: memory
+#define SC_LAZY    14   // a = 1: heap pages are allocated at the first access (page fault)
+#define SC_VMSHOW  15   // print the memory configuration
+
+// Scheduling policies (OSTEP ch. 7, 8, 9)
+#define SP_FIFO     0
+#define SP_SJF      1
+#define SP_STCF     2
+#define SP_RR       3
+#define SP_MLFQ     4
+#define SP_LOTTERY  5
+#define SP_COUNT    6
+
+#endif

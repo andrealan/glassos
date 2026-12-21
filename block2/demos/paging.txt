@@ -1,0 +1,15 @@
+# Lecture 7 - Paging and multi-level page tables (OSTEP ch. 18 and 20)
+# A virtual address of the shell (pid 2), translated level by level:
+# code, stack, an address in no region, kernel memory (a gigapage).
+vtop 2 0x40001000
+vtop 2 0x7ffffff0
+vtop 2 0x50000000
+vtop 2 0x80200000
+# The page table grows with the memory actually used, not with the 1 GB
+# of user space: compare with the 2048 KB of a linear table.
+vm lazy=1
+heap 4 4
+heap 4096 4096
+heap 65536 0
+heap 65536 65536
+vm lazy=0

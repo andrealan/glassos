@@ -2,6 +2,8 @@
 
 # Laboratorio: una nuova chiamata di sistema
 
+> Tutti i comandi si danno dalla cartella `block1` del repository.
+
 **Capitolo di OSTEP:** 6 (limited direct execution).
 **Prerequisiti:** dispensa, §4.5 (il viaggio di una chiamata di sistema),
 §6.8 (`copyin` e `copyout`) e §7.1-7.2 (le chiamate di sistema e come se ne

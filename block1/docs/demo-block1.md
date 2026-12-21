@@ -2,6 +2,8 @@
 
 # Block 1 demo: presenter's guide
 
+> All commands are run from the `block1` folder of the repository.
+
 A demo of about 15 minutes on the concepts of lessons 1-3 (OSTEP chapters 2, 4-9).
 It has two parts:
 

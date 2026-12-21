@@ -2,6 +2,8 @@
 
 # Demo del blocco 1: guida per chi presenta
 
+> Tutti i comandi si danno dalla cartella `block1` del repository.
+
 Una demo di circa 15 minuti sui concetti delle lezioni 1-3 (OSTEP capitoli 2, 4-9).
 È divisa in due parti:
 

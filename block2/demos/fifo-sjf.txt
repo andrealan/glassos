@@ -1,0 +1,8 @@
+# Lecture 3 - FIFO, SJF and the "convoy effect" (OSTEP ch. 7.3-7.4)
+# A long job arrives first, together with two short jobs.
+trace on
+sched fifo
+job 30 & job 5 & job 5
+sched sjf
+job 30 & job 5 & job 5
+trace off

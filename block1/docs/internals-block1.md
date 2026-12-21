@@ -2,6 +2,8 @@
 
 # GlassOS, block 1: internals handout
 
+> All commands are run from the `block1` folder of the repository.
+
 This handout explains how block 1 of GlassOS works inside. GlassOS is the
 teaching operating system that goes with OSTEP (*Operating Systems: Three Easy
 Pieces*). The handout follows the book's order: processes, limited direct

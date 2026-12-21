@@ -1,0 +1,20 @@
+# Lecture 4 - The address space and the memory API (OSTEP ch. 13-14)
+# The regions of the shell: code, rodata, data, heap, guard page, stack.
+vmmap
+# Two processes, the same virtual address, two different integers (mem.c).
+mem 3 & mem 3
+# Invalid accesses: the kernel finds no region, or the wrong permission.
+fault null
+fault code
+fault kernel
+fault heap
+# The stack runs into the guard page.
+stack
+# sbrk: the heap grows by 64 KB; we write into 8 KB of it.
+heap 64 8
+# Lazy allocation: sbrk only moves the end; pages arrive at the first access.
+vm lazy=1
+heap 64 8
+# 64 MB of heap and not a single page used.
+heap 65536 0
+vm lazy=0

@@ -1,0 +1,27 @@
+# Lecture 3 - MLFQ (OSTEP ch. 8)
+#
+# 1) A long job moves down the levels (0 -> 1 -> 2); an interactive job
+#    uses little CPU and stays at the top longer (fig. 8.3).
+trace on
+sched mlfq levels=3 q=2 allot=2 boost=0 stay=1
+job 30 & iojob 1 3 10
+#
+# 2) Starvation (fig. 8.5, left): with the original rule two interactive
+#    jobs stay at the top and the long job no longer gets the CPU.
+sched mlfq levels=3 q=2 allot=2 boost=0 stay=1
+job 20 & iojob 2 1 30 & iojob 2 1 30
+#
+# 3) The boost (rule 5, fig. 8.5, right): every 20 ticks every job moves
+#    back to level 0 and the long job gets some CPU.
+sched mlfq levels=3 q=2 allot=2 boost=20 stay=1
+job 20 & iojob 2 1 30 & iojob 2 1 30
+#
+# 4) Gaming the scheduler (fig. 8.6): a job that does I/O just before the
+#    end of its quantum stays at the top forever with stay=1...
+sched mlfq levels=3 q=4 allot=1 boost=0 stay=1
+job 30 & iojob 3 1 12
+#
+# ...while with the corrected rule 4 (stay=0) its time adds up and it moves down.
+sched mlfq levels=3 q=4 allot=1 boost=0 stay=0
+job 30 & iojob 3 1 12
+trace off

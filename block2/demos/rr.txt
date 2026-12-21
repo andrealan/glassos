@@ -1,0 +1,10 @@
+# Lecture 3 - Round robin: response time versus turnaround (OSTEP ch. 7.7)
+# The same three jobs, first with SJF, then with RR at quantum 1 and quantum 5.
+trace on
+sched sjf
+job 20 & job 20 & job 20
+sched rr q=1
+job 20 & job 20 & job 20
+sched rr q=5
+job 20 & job 20 & job 20
+trace off

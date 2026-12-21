@@ -2,6 +2,8 @@
 
 # GlassOS, blocco 1: dispensa sugli internals
 
+> Tutti i comandi si danno dalla cartella `block1` del repository.
+
 Questa dispensa spiega come è fatto dentro il blocco 1 di GlassOS, il sistema
 operativo didattico che accompagna OSTEP (*Operating Systems: Three Easy
 Pieces*). Segue l'ordine del libro: processi, limited direct execution,

@@ -2,6 +2,8 @@
 
 # Lab: a new system call
 
+> All commands are run from the `block1` folder of the repository.
+
 **OSTEP chapter:** 6 (limited direct execution).
 **Prerequisites:** handout, §4.5 (a system call's journey), §6.8 (`copyin` and
 `copyout`) and §7.1-7.2 (the system calls and how to add one).

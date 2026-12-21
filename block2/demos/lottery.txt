@@ -1,0 +1,16 @@
+# Lecture 3 - Lottery scheduling (OSTEP ch. 9)
+#
+# 1) Two identical jobs with the same tickets: they finish almost together
+#    (unfairness close to 1), but only on average.
+trace on
+sched lottery q=1 seed=42
+job 40 & job 40
+#
+# 2) A job with three times the tickets gets about 75% of the CPU
+#    while both are running.
+t=300 job 40 & t=100 job 40
+#
+# 3) With longer jobs the lottery is fairer (fig. 9.2): also try
+#    changing the seed and comparing.
+job 200 & job 200
+trace off
