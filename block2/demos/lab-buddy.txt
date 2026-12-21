@@ -1,0 +1,5 @@
+# Lab "a buddy allocator" (docs/lab-buddy.md): runs the tests, then shows
+# the example of OSTEP 17.4 and measures the fragmentation.
+buddytest
+buddytest show
+buddytest frag

@@ -24,6 +24,7 @@ L'installazione è descritta nel [README principale](../README.it.md#requisiti).
 - [Uso](#uso)
 - [Che cosa c'è di nuovo](#che-cosa-cè-di-nuovo)
 - [Dispensa sugli internals](docs/internals-block2.it.md): regioni, `sbrk` e `malloc`, page fault, `vtop` e dimensione delle tabelle delle pagine, il TLB, swap e politiche di rimpiazzamento, base & bounds e segmentazione, gestione dello spazio libero; con domande di ripasso e risposte
+- Laboratori: [un allocatore buddy](docs/lab-buddy.it.md) (cap. 17), [due politiche di rimpiazzamento](docs/lab-replace.it.md) (cap. 22), [`fork` copy-on-write](docs/lab-cow.it.md) (cap. 23)
 
 ## Uso
 
@@ -42,6 +43,7 @@ make demo D=demos/address-space.txt
 | `paging.txt` | 7 | `vtop` su codice, stack, un indirizzo non mappato e il kernel; dimensione della tabella delle pagine mentre lo heap cresce, confrontata con una tabella lineare |
 | `tlb.txt` | 8 | l'array del §19.2 (70% di hit), la dimensione del TLB trovata come nell'homework del cap. 19, context switch con flush o ASID |
 | `swap.txt` | 9 | FIFO, LRU, OPT, clock e random sull'esempio del cap. 22 e su un ciclo, con l'output di `paging-policy.py` ricostruito da `tools/paging.py` |
+| `lab-buddy.txt`, `lab-replace.txt`, `lab-cow.txt` | laboratori | eseguono `buddytest`, `repltest` e `cowtest`, i verificatori dei tre laboratori |
 | `thrashing.txt` | 9 | due job i cui working set stanno in 6 frame e non in 4: 90% contro 0% di hit, il tempo quasi triplica |
 
 Tutte le [demo del blocco 1](../block1/README.it.md#le-demo) funzionano anche qui, con gli stessi risultati.
@@ -81,6 +83,7 @@ I [comandi del blocco 1](../block1/README.it.md#i-comandi-della-shell) (`sched`,
 | `seginfo` | la propria base & bounds o tabella dei segmenti, e alcuni dei suoi indirizzi tradotti |
 | `hold KB T [W [compact\|show]]` | aspetta W tick, prende KB di heap, li tiene per T tick: riempie la memoria dei segmenti; `show` ne stampa la mappa |
 | `falloc -p BEST\|WORST\|FIRST [-C] -A +10,-0,...` | una lista libera in memoria vera, con le opzioni e l'output di `malloc.py` (anche `-S -b -H -a -l`, e operazioni casuali con `-n -r -P -s`) |
+| `repltest`, `cowtest [bench]`, `buddytest [show\|frag]` | i verificatori dei laboratori |
 | `wset N R` | un job con un working set di N pagine, R giri, 1 tick di CPU per pagina |
 
 ## Che cosa c'è di nuovo
@@ -109,4 +112,5 @@ I [comandi del blocco 1](../block1/README.it.md#i-comandi-della-shell) (`sched`,
 L'elenco completo dei file modificati è nella
 [dispensa, appendice A](docs/internals-block2.it.md#appendice-a-file-nuovi-e-modificati).
 Il [laboratorio sulle chiamate di sistema](../block1/docs/lab-syscall.it.md)
-del blocco 1 funziona anche qui: i numeri 15-19 restano liberi.
+del blocco 1 funziona anche qui: i numeri 15-19 restano liberi. Il blocco 2
+ha già 17 chiamate di sistema, quindi alla fine `SYS_COUNT` diventa 19, non 16.

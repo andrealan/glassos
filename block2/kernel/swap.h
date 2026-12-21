@@ -29,6 +29,9 @@ struct frame {
 struct repl_policy {
   const char *name;
   struct frame *(*pick)(struct proc *faulting);
+  int byref;   // how "vm" traces the frames (mem=): 1 from the least to the
+               // most recently used, as paging-policy.py does for LRU;
+               // 0 in load order, as it does for the other policies
 };
 
 extern struct frame frames[NFRAME];

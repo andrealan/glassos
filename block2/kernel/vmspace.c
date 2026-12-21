@@ -170,6 +170,8 @@ long vmctl(int key, long a, long b)
   case SC_LAZY:
     mem_lazy = a != 0;
     return 0;
+  case SC_FREEPAGES:
+    return nfreepages;
   case SC_VMSHOW:
     kprintf("memory: lazy=%d (heap pages %s)\n", mem_lazy,
             mem_lazy || vmtracked() ? "allocated at the first access" : "allocated by sbrk");

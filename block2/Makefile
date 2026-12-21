@@ -21,7 +21,7 @@ CFLAGS  = -Wall -O2 -g -march=rv64imac_zicsr_zifencei -mabi=lp64 -mcmodel=medany
 LDFLAGS = -nostdlib -no-pie -Wl,--no-warn-rwx-segments -Wl,-z,max-page-size=4096
 
 B = build
-UPROGS = init sh job iojob cpu forkdemo systest mem fault stack heap refs wset tlb seginfo hold falloc
+UPROGS = init sh job iojob cpu forkdemo systest mem fault stack heap refs wset tlb seginfo hold falloc repltest cowtest buddytest
 
 KSRC = $(wildcard kernel/*.c) lib/format.c
 KASM = $(wildcard kernel/*.S)
@@ -44,6 +44,10 @@ $(B)/%.o: %.S $(HDRS)
 
 $(B)/user/%: $(B)/user/%.o $(ULIB) user/user.ld
 	$(CC) $(CFLAGS) $(LDFLAGS) -T user/user.ld -o $@ $(ULIB) $<
+
+# buddytest also links the buddy allocator of the lab (docs/lab-buddy.md).
+$(B)/user/buddytest: $(B)/user/buddytest.o $(B)/user/buddy.o $(ULIB) user/user.ld
+	$(CC) $(CFLAGS) $(LDFLAGS) -T user/user.ld -o $@ $(ULIB) $(B)/user/buddytest.o $(B)/user/buddy.o
 
 # User programs are embedded in the kernel (there is no file system yet).
 $(B)/userprogs.S: $(UBIN)

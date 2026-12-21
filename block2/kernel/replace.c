@@ -107,7 +107,7 @@ static struct frame *random_pick(struct proc *p)
 }
 
 struct repl_policy fifo_repl = { "fifo", fifo_pick };
-struct repl_policy lru_repl = { "lru", lru_pick };
+struct repl_policy lru_repl = { "lru", lru_pick, 1 };
 struct repl_policy opt_repl = { "opt", opt_pick };
 struct repl_policy clock_repl = { "clock", clock_pick };
 struct repl_policy random_repl = { "random", random_pick };

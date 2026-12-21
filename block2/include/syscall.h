@@ -55,6 +55,7 @@
 #define SC_XLATE   28   // translate address b of pid a with its base and bounds or segments
 #define SC_COMPACT 29   // compact the segment memory; returns the pages moved
 #define SC_SEGFIT  30   // a = placement policy of the segment memory (FIT_*)
+#define SC_FREEPAGES 31 // returns the free physical pages (kalloc)
 
 // Page replacement policies (OSTEP ch. 22)
 #define RP_FIFO    0

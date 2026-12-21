@@ -103,5 +103,8 @@ Gli altri capitoli:
 | Laboratorio | Blocco | OSTEP |
 |---|---|---|
 | [Una nuova chiamata di sistema](block1/docs/lab-syscall.it.md): `getppid`, `getprocinfo`, il costo di una chiamata di sistema | 1 | cap. 6 |
+| [Un allocatore buddy](block2/docs/lab-buddy.it.md): dividere e unire blocchi di 2^k byte, frammentazione interna ed esterna | 2 | cap. 17 |
+| [Due politiche di rimpiazzamento](block2/docs/lab-replace.it.md): MRU e UNOPT come plugin, confrontate con `paging-policy.py` | 2 | cap. 22 |
+| [`fork` copy-on-write](block2/docs/lab-cow.it.md): contatori dei riferimenti, pagine condivise, il page fault copy-on-write | 2 | cap. 23 |
 
 Le soluzioni stanno in un repository privato separato, per i docenti.

@@ -97,5 +97,8 @@ The other chapters:
 | Lab | Block | OSTEP |
 |---|---|---|
 | [A new system call](block1/docs/lab-syscall.md): `getppid`, `getprocinfo`, the cost of a system call | 1 | ch. 6 |
+| [A buddy allocator](block2/docs/lab-buddy.md): splitting and joining blocks of 2^k bytes, internal and external fragmentation | 2 | ch. 17 |
+| [Two replacement policies](block2/docs/lab-replace.md): MRU and UNOPT as plugins, compared with `paging-policy.py` | 2 | ch. 22 |
+| [Copy-on-write `fork`](block2/docs/lab-cow.md): reference counts, shared pages, the copy-on-write fault | 2 | ch. 23 |
 
 The solutions are kept in a separate private repository, for instructors.

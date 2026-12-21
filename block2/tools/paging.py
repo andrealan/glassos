@@ -11,7 +11,7 @@ import re
 import sys
 
 EV = re.compile(r'^@ t=(\d+) cpu=\d+ (\w+)(.*)$')
-LEFT = {'fifo': ('FirstIn', 'Lastin '), 'lru': ('LRU', 'MRU')}
+LEFT = {'fifo': ('FirstIn', 'Lastin '), 'lru': ('LRU', 'MRU'), 'mru': ('LRU', 'MRU')}
 SIM = {'fifo': 'FIFO', 'lru': 'LRU', 'opt': 'OPT', 'clock': 'CLOCK', 'random': 'RAND'}
 
 
@@ -46,7 +46,7 @@ def report(exp, policy, frames, refs):
     if len(pids) == 1:
         pages = ','.join(r['page'] for r in refs)
         print('Same experiment in OSTEP (vm-beyondphys-policy):')
-        print('  ./paging-policy.py -a %s -p %s -C %d -c' % (pages, SIM.get(policy, policy), frames))
+        print('  ./paging-policy.py -a %s -p %s -C %d -c' % (pages, SIM.get(policy, policy.upper()), frames))
         if policy == 'clock':
             print('  (paging-policy.py CLOCK chooses the pages to inspect at random:')
             print('   compare the trend, not every reference)')

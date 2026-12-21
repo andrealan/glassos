@@ -177,8 +177,9 @@ static struct frame *getframe(struct proc *p, int *victim, int *ios)
   return 0;
 }
 
-// Trace the frames in the policy's order: LRU from least to most recently
-// used, the others in load order (as paging-policy.py prints them).
+// Trace the frames in the policy's order: by last reference if the policy
+// says so (byref: LRU), the others in load order, as paging-policy.py
+// prints them.
 static void tracemem(struct proc *p, uint64 va, int hit, int victim)
 {
   if (!trace_enabled)
@@ -192,8 +193,8 @@ static void tracemem(struct proc *p, uint64 va, int hit, int victim)
       struct frame *f = &frames[i];
       if (!f->p || done[i])
         continue;
-      uint64 key = repl == &lru_repl ? f->lastref : f->loaded;
-      if (!best || key < (repl == &lru_repl ? best->lastref : best->loaded))
+      uint64 key = repl->byref ? f->lastref : f->loaded;
+      if (!best || key < (repl->byref ? best->lastref : best->loaded))
         best = f;
     }
     if (!best || n > (int)sizeof(buf) - 16)
@@ -411,6 +412,8 @@ long swapctl(int key, long a, long b)
   case SC_VMSTAT:
     if (a && !(p = findproc(a)))
       return -1;
+    if (b == 1)   // quiet: the misses of process a (0 = the caller), for repltest
+      return (a ? p : myproc())->misses;
     showstats(a ? findproc(a) : 0);
     return 0;
   case SC_FUTURE:   // the OPT "oracle": the references the caller will make

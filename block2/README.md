@@ -23,6 +23,7 @@ Installation is described in the [main README](../README.md#requirements).
 - [Usage](#usage)
 - [What is new](#what-is-new)
 - [Internals handout](docs/internals-block2.md): regions, `sbrk` and `malloc`, page faults, `vtop` and page table sizes, the TLB, swap and replacement policies, base and bounds and segmentation, free-space management; with review questions and answers
+- Labs: [a buddy allocator](docs/lab-buddy.md) (ch. 17), [two replacement policies](docs/lab-replace.md) (ch. 22), [copy-on-write `fork`](docs/lab-cow.md) (ch. 23)
 
 ## Usage
 
@@ -41,6 +42,7 @@ make demo D=demos/address-space.txt
 | `paging.txt` | 7 | `vtop` on code, stack, an unmapped address and the kernel; page table size as the heap grows, compared with a linear table |
 | `tlb.txt` | 8 | the array of §19.2 (70% hits), the TLB size found as in the ch. 19 homework, context switches with flush or ASIDs |
 | `swap.txt` | 9 | FIFO, LRU, OPT, clock and random on the example of ch. 22 and on a loop, with the output of `paging-policy.py` rebuilt by `tools/paging.py` |
+| `lab-buddy.txt`, `lab-replace.txt`, `lab-cow.txt` | labs | run `buddytest`, `repltest` and `cowtest`, the checkers of the three labs |
 | `thrashing.txt` | 9 | two jobs whose working sets fit in 6 frames and not in 4: 90% against 0% hits, the time almost triples |
 
 All the [block 1 demos](../block1/README.md#demos) work here too, with the same results.
@@ -80,6 +82,7 @@ The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `p
 | `seginfo` | its own base and bounds or segment table, and a few of its addresses translated |
 | `hold KB T [W [compact\|show]]` | waits W ticks, takes KB of heap, keeps it for T ticks: fills the segment memory; `show` prints its map |
 | `falloc -p BEST\|WORST\|FIRST [-C] -A +10,-0,...` | a free list in real memory, with the options and the output of `malloc.py` (also `-S -b -H -a -l`, and random operations with `-n -r -P -s`) |
+| `repltest`, `cowtest [bench]`, `buddytest [show\|frag]` | the checkers of the labs |
 | `wset N R` | a job with a working set of N pages, R rounds, 1 tick of CPU per page |
 
 ## What is new
@@ -107,4 +110,5 @@ The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `p
 The full list of changed files is in the
 [handout, appendix A](docs/internals-block2.md#appendix-a-new-and-changed-files).
 The [system call lab](../block1/docs/lab-syscall.md) of block 1 works here too:
-numbers 15-19 are left free for it.
+numbers 15-19 are left free for it. Block 2 already has 17 system calls, so
+`SYS_COUNT` becomes 19 at the end, not 16.

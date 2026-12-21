@@ -1,0 +1,10 @@
+# Lab "two replacement policies" (docs/lab-replace.md): runs the tests,
+# then compares MRU and UNOPT with paging-policy.py, reference by reference.
+repltest
+vm frames=4 replace=mru
+trace on
+refs loop 5 4
+vm frames=3 replace=unopt
+refs 0,1,2,0,1,3,0,3,1,2,1
+trace off
+vm frames=0 replace=fifo

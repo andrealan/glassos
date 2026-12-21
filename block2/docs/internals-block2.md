@@ -1317,6 +1317,7 @@ The map letters are `'a' + (pid-1) % 26`: after `z` they start again from
 | `user/falloc.c` | **new**: a free list in real memory with the options and the output of `malloc.py` (§8.2) |
 | `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c`, `seginfo.c`, `hold.c` | **new**: the demo programs (`hold ... show` prints the map of the segment memory) |
 | `user/sh.c` | `vm` (with `fit=`), `vmmap`, `vtop`, `vmstat`, `segs`, `xlate`, `compact` commands |
+| `user/repltest.c`, `cowtest.c`, `buddytest.c`, `buddy.c`, `buddy.h` | **new**: the checkers of the labs and the skeleton of the buddy allocator ([lab-replace](lab-replace.md), [lab-cow](lab-cow.md), [lab-buddy](lab-buddy.md)); `struct repl_policy` has a `byref` field, for the lab on policies |
 | `tools/paging.py` | **new**: rebuilds the output of `paging-policy.py` from the `REF` events; `run.sh` calls it |
 | `demos/address-space.txt`, `segmentation.txt`, `freespace.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 5, 6, 7, 8 and 9 |
 
@@ -1337,7 +1338,7 @@ Numbers 15 to 19 stay free for the labs.
 | `SC_FRAMES` (16) | `vm frames=N` | frames for the heap pages (0 = swap off, at most 256); resets the counters |
 | `SC_REPLACE` (17) | `vm replace=P` | replacement policy: `RP_FIFO` 0, `RP_LRU` 1, `RP_OPT` 2, `RP_CLOCK` 3, `RP_RANDOM` 4; resets the counters |
 | `SC_DISK` (18) | `vm disk=T` | ticks for each page-in or page-out |
-| `SC_VMSTAT` (19) | `vmstat [PID]` | prints references, hits and misses (all processes, or one) |
+| `SC_VMSTAT` (19) | `vmstat [PID]` | prints references, hits and misses (all processes, or one); with b = 1 prints nothing and returns the misses of process a (0 = the caller), for `repltest` |
 | `SC_FUTURE` (20) | (used by `refs`) | the list of the caller's future references, for OPT |
 | `SC_VMSEED` (21) | `vm seed=N` | seed of the `random` policy |
 | `SC_TLB` (22) | `vm tlb=N` | entries of the TLB model (0 = off, at most 64); empties it and resets the counters |
@@ -1349,6 +1350,7 @@ Numbers 15 to 19 stay free for the labs.
 | `SC_XLATE` (28) | `xlate PID ADDR` | translation with base and bounds or with the segment table |
 | `SC_COMPACT` (29) | `compact` | compacts the segment memory; returns the pages moved |
 | `SC_SEGFIT` (30) | `vm fit=first\|best\|worst\|next` | policy of the segment memory: `FIT_FIRST` 0, `FIT_BEST` 1, `FIT_WORST` 2, `FIT_NEXT` 3 |
+| `SC_FREEPAGES` (31) | (used by `cowtest`) | returns the free physical pages of `kalloc` |
 
 | Event | When |
 |---|---|

@@ -148,7 +148,8 @@ static int copytree(pagetable_t src, pagetable_t dst, int level)
   return 0;
 }
 
-// fork(): copy user memory page by page (copy-on-write is a future exercise).
+// fork(): copy user memory page by page (copy-on-write is the lab
+// docs/lab-cow.md).
 int uvmcopy(pagetable_t old, pagetable_t new)
 {
   if (!(old[1] & PTE_V))
