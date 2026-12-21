@@ -97,6 +97,21 @@ void swaptracepolicy(void);
 void swapcool(struct proc *p);
 int vmtracked(void);
 
+// seg.c
+struct region;
+struct segtab;
+struct seg;
+extern int mem_seg, bb_pages;
+void seginit(void);
+int inarena(uint64 pa);
+void segfreeall(pagetable_t pt);
+uint64 segpa(struct seg *s, uint64 va);
+int segconvert(pagetable_t pt, struct region *rg, int mode, int bbpages, struct segtab *t);
+int segsbrk(struct proc *p, uint64 end);
+int segcompact(void);
+void segshowmode(void);
+long segctl(int key, long a, long b);
+
 // tlb.c
 extern int tlb_size;
 void tlbinit(void);

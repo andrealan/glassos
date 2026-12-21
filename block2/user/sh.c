@@ -50,6 +50,11 @@ static void help(void)
          "                   swap: N frames for heap pages (0 = off), policy, ticks per disk access\n"
          "  vm tlb=N tlbreplace=lru|fifo|random asid=0|1\n"
          "                   TLB model: N entries for heap pages (0 = off), policy, ASIDs\n"
+         "  vm seg=off|bb|on [asize=KB]\n"
+         "                   next programs: paging, base and bounds (address space of asize KB), segments\n"
+         "  segs [PID]       segment table of a process; without PID, the segment memory\n"
+         "  xlate PID ADDR   translate with base and bounds or the segment table\n"
+         "  compact          move the segments together (compaction)\n"
          "  vmstat [PID]     swap and TLB statistics: references, hits, misses, page-ins, page-outs\n"
          "  vmmap [PID]      regions and pages of a process (default: the shell)\n"
          "  vtop PID ADDR    translate a virtual address, level by level (ADDR in hex: 0x...)\n"
@@ -70,6 +75,8 @@ static void help(void)
          "  tlb N [R]        touch one int in each of N pages, R rounds: TLB hit rate\n"
          "  tlb sweep MAX [R]  the same for 1, 2, 4, ... MAX pages (the ch. 19 homework)\n"
          "  tlb array N SIZE OFF  an array of N elements of SIZE bytes, from OFF bytes into a page\n"
+         "  seginfo          its own segments, and a few addresses translated\n"
+         "  hold KB T [W [compact]]  wait W ticks, grow the heap by KB, hold it for T ticks\n"
          "  A & B & C        start A, B and C together (they arrive in the same tick)\n"
          "  t=N prog ...     give prog N lottery tickets\n");
 }
@@ -114,9 +121,11 @@ static void cmd_sched(int argc, char **argv)
 
 static const char *replnames[RP_COUNT] = { "fifo", "lru", "opt", "clock", "random" };
 static const char *tlbnames[TP_COUNT] = { "lru", "fifo", "random" };
+static const char *segnames[3] = { "off", "bb", "on" };
 
 static void cmd_vm(int argc, char **argv)
 {
+  int segmode = -1, asize = 0;
   for (int i = 1; i < argc; i++) {
     char *eq = strchr(argv[i], '=');
     long r = -1;
@@ -131,6 +140,12 @@ static void cmd_vm(int argc, char **argv)
         r = sysctl(SC_DISK, atoi(v), 0);
       } else if (strcmp(argv[i], "seed") == 0) {
         r = sysctl(SC_VMSEED, atoi(v), 0);
+      } else if (strcmp(argv[i], "seg") == 0) {
+        for (int k = 0; k < 3; k++)
+          if (strcmp(v, segnames[k]) == 0)
+            r = segmode = k;
+      } else if (strcmp(argv[i], "asize") == 0) {
+        r = asize = atoi(v);
       } else if (strcmp(argv[i], "tlb") == 0) {
         r = sysctl(SC_TLB, atoi(v), 0);
       } else if (strcmp(argv[i], "asid") == 0) {
@@ -148,7 +163,14 @@ static void cmd_vm(int argc, char **argv)
     }
     if (r < 0)
       printf("vm: invalid parameter '%s' (lazy=0|1 frames=N replace=fifo|lru|opt|clock|random disk=T seed=N\n"
-             "    tlb=N tlbreplace=lru|fifo|random asid=0|1)\n", argv[i]);
+             "    tlb=N tlbreplace=lru|fifo|random asid=0|1 seg=off|bb|on asize=KB)\n", argv[i]);
+  }
+  if (segmode >= 0 || asize) {
+    long r = sysctl(SC_SEGMODE, segmode >= 0 ? segmode : SEG_BB, asize);
+    if (r == -2)
+      printf("vm: segments need swap and the TLB off (frames=0 tlb=0)\n");
+    else if (r < 0)
+      printf("vm: asize must be a multiple of 4 KB between 32 and 1024\n");
   }
   sysctl(SC_VMSHOW, 0, 0);
 }
@@ -173,6 +195,14 @@ static int builtin(int argc, char **argv)
   } else if (strcmp(argv[0], "vmstat") == 0) {
     if (sysctl(SC_VMSTAT, argc > 1 ? atoi(argv[1]) : 0, 0) < 0)
       printf("vmstat: no such process\n");
+  } else if (strcmp(argv[0], "segs") == 0) {
+    if (sysctl(SC_SEGSHOW, argc > 1 ? atoi(argv[1]) : 0, 0) < 0)
+      printf("segs: no such process, or it does not use segments\n");
+  } else if (strcmp(argv[0], "xlate") == 0) {
+    if (argc != 3 || sysctl(SC_XLATE, atoi(argv[1]), atol(argv[2])) < 0)
+      printf("usage: xlate PID ADDR (a process with base and bounds or segments)\n");
+  } else if (strcmp(argv[0], "compact") == 0) {
+    printf("compact: %ld pages moved\n", sysctl(SC_COMPACT, 0, 0));
   } else if (strcmp(argv[0], "vmmap") == 0) {
     if (vmmap(argc > 1 ? atoi(argv[1]) : 0) < 0)
       printf("vmmap: no such process\n");

@@ -85,7 +85,8 @@ void uvmunmap(pagetable_t pt, uint64 from, uint64 to)
   for (uint64 va = from; va < to; va += PGSIZE) {
     pte_t *pte = walk(pt, va, 0);
     if (pte && (*pte & PTE_V)) {
-      kfree((void *)PTE2PA(*pte));
+      if (!inarena(PTE2PA(*pte)))   // segment pages are freed by kernel/seg.c
+        kfree((void *)PTE2PA(*pte));
       *pte = 0;
     }
   }
@@ -101,8 +102,10 @@ static void freetree(pagetable_t t, int level)
     }
     if (!(pte & (PTE_V | PTE_TRK)))
       continue;
-    if (level == 0)
-      kfree((void *)PTE2PA(pte));
+    if (level == 0) {
+      if (!inarena(PTE2PA(pte)))
+        kfree((void *)PTE2PA(pte));
+    }
     else
       freetree((pagetable_t)PTE2PA(pte), level - 1);
   }
@@ -112,6 +115,7 @@ static void freetree(pagetable_t t, int level)
 // Free all user memory and the root table.
 void uvmfree(pagetable_t pt)
 {
+  segfreeall(pt);   // the blocks of segment memory of this address space
   if (pt[1] & PTE_V)
     freetree((pagetable_t)PTE2PA(pt[1]), 1);
   kfree(pt);

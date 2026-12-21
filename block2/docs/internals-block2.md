@@ -10,11 +10,13 @@ the scheduler and the demos work as before, and the
 [block 1 handout](../../block1/docs/internals-block1.md) remains the reference
 for those parts. This handout describes only what is new.
 
-**Status:** lectures 4 (address space and memory API), 7 (paging and
-multi-level tables), 8 (the TLB) and 9 (swapping and replacement policies)
-are ready. Base & bounds and segmentation (lecture 5) and free-space
-management (6) will follow. The TLB comes after swap in this handout
-because its model uses a mechanism of swap (§5.3).
+**Status:** lectures 4 (address space and memory API), 5 (base and bounds,
+segmentation), 7 (paging and multi-level tables), 8 (the TLB) and 9
+(swapping and replacement policies) are ready. Free-space management
+(lecture 6) will follow. The sections follow the order in which the
+mechanisms are built, not the order of the book: the TLB comes after swap
+because its model uses a mechanism of swap (§5.3), and base and bounds and
+segmentation come last because GlassOS builds them on paging (§7.1).
 
 ## Contents
 
@@ -25,7 +27,8 @@ because its model uses a mechanism of swap (§5.3).
 4. [Paging from the inside: `vtop`](#4-paging-from-the-inside-vtop-ch-18-and-20) (ch. 18 and 20)
 5. [Swapping: mechanisms and policies](#5-swapping-mechanisms-and-policies-ch-21-and-22) (ch. 21 and 22)
 6. [The TLB](#6-the-tlb-ch-19) (ch. 19)
-7. [Review questions](#7-review-questions)
+7. [Base and bounds and segmentation](#7-base-and-bounds-and-segmentation-ch-15-and-16) (ch. 15 and 16)
+8. [Review questions](#8-review-questions)
 
 Appendices: [A. New and changed files](#appendix-a-new-and-changed-files) ·
 [B. New system calls, keys and events](#appendix-b-new-system-calls-keys-and-events)
@@ -48,13 +51,15 @@ process, and shows it:
 | the page table can only be seen with gdb | `vmmap` shows regions and pages, `vtop` shows the translation level by level |
 | a process can use all the free memory | with `vm frames=N` the heap gets N frames: the other pages go to **swap**, and a replacement policy chooses which |
 | the TLB is invisible | with `vm tlb=N` a **model of the TLB** counts hits and misses of the heap pages |
+| only paging | with `vm seg=bb` or `seg=on` new programs use **base and bounds** or **segments**, built on contiguous memory |
 
-Block 2's boot output has three more lines:
+Block 2's boot output has four more lines:
 
 ```
 [boot] vm       ch. 13-16 regions: code rodata data heap guard stack; heap allocated by sbrk
 [boot] swap     ch. 21-22 swap device: 1024 slots of 4 KB (4 MB) in RAM; policies: fifo lru opt clock random
 [boot] tlb      ch. 19    software TLB model, off: up to 64 entries, lru fifo random, asid
+[boot] seg      ch. 15-17 segment memory 0x87aff000-0x87bff000 (1024 KB) for base and bounds and segments
 ```
 
 ## 1. The address space: regions (ch. 13)
@@ -136,7 +141,8 @@ a linear table for the same 1 GB would take 262144 entries x 8 bytes = 2048 KB
 - `END` is exact to the byte: the shell's code ends at `0x400023e2`, in the
   middle of its second page.
 - The first line says how the heap is allocated: `eager` (by `sbrk`), `lazy`
-  (§3.3), `managed by swap` (§5) or `tracked by the TLB model` (§6).
+  (§3.3), `managed by swap` (§5), `tracked by the TLB model` (§6),
+  `in the base and bounds block` or `a segment` (§7).
 - The last two lines are about the page table (§4.3).
 
 `vmmap PID` looks at another process; `vmmap` alone shows the shell.
@@ -751,7 +757,188 @@ TLB miss on the same page, while for swap it is still the same reference.
 | `TLBFLUSH pid=` | flush at a context switch (`asid=0`) |
 | `TLBPOLICY size= replace= asid=` | at `vm tlb=` |
 
-## 7. Review questions
+## 7. Base and bounds and segmentation (ch. 15 and 16)
+
+> **In short.** OSTEP ch. 15 (address translation: base and bounds) and 16 (segmentation).
+> Files: `kernel/seg.c`, `kernel/seg.h`, `kernel/exec.c`, `kernel/vmspace.c` (`vmsbrk`, the messages).
+> Commands: `vm seg=off|bb|on asize=KB`, `segs [PID]`, `xlate PID ADDR`, `compact`. Programs: `seginfo`, `hold`.
+
+### 7.1 The idea, and how GlassOS does it with paging
+
+Chapter 15 relocates a whole process with two registers: each address is
+translated as `physical = virtual + base`, after checking that
+`virtual < bounds`. Chapter 16 gives each **segment** (code, heap, stack)
+its own pair of registers: the segments can sit anywhere in memory, the
+free space between heap and stack takes no physical memory, and each
+segment has its own permissions.
+
+The MMU of RISC-V only does paging: it has neither base and bounds
+registers nor a segment table. GlassOS gets the same behaviour with
+paging. Each segment receives a block of **contiguous** physical memory,
+and its pages are mapped in order, so that
+
+```
+physical address = base + (virtual address - start of the segment)
+```
+
+exactly as the base register would compute it. Past the size of the segment
+there is no mapping: the access faults, which is the bounds check. The page
+table here only reproduces what the hardware of ch. 15-16 would compute,
+and `xlate` shows it, address by address.
+
+The blocks come from the **segment memory**: 1 MB of contiguous RAM set
+aside at boot, given out first fit (the first hole big enough):
+
+```
+[boot] seg      ch. 15-17 segment memory 0x87aff000-0x87bff000 (1024 KB) for base and bounds and segments
+```
+
+`vm seg=` applies to the programs started afterwards: the shell keeps using
+paging. Segments do not mix with swap and the TLB model (`frames` and `tlb`
+must be 0).
+
+### 7.2 Base and bounds
+
+```
+glass$ vm seg=bb asize=64
+segments: base and bounds, address space 64 KB (asize=)
+glass$ seginfo
+pid 3 (seginfo): base and bounds
+  base 0x87aff000  bounds 0x10000 (64 KB)  virtual 0x40000000-0x40010000
+-- main (code)
+pid 3 (seginfo), virtual address 0x40001a08
+  offset = 0x40001a08 - 0x40000000 = 0x1a08  < bounds 0x10000: ok
+  physical = base 0x87aff000 + 0x1a08 = 0x87b00a08
+  page table: 0x87b00a08 (the same)
+...
+-- 1 MB into the address space
+pid 3 (seginfo), virtual address 0x40100000
+  offset = 0x40100000 - 0x40000000 = 0x100000  >= bounds 0x10000: out of bounds, exception
+```
+
+- The address space is `asize` KB (64 by default, at most 1024): the code at
+  the bottom, the stack at the top (`0x40010000`), the heap in between, as
+  in Figure 15.1. User space starts at `0x40000000`, so the offset is
+  `virtual - 0x40000000`: for the book's process it would start at 0.
+- **The free space costs memory.** `vmmap` counts it:
+
+  ```
+  glass$ heap 16 16
+  ...
+  base and bounds: 16 pages allocated, 5 of them in no region (unused: page 0, the free space between heap and stack)
+  ```
+
+  This is the waste that ch. 15.5 points out and that leads to segmentation.
+- **No protection inside the block.** Everything is mapped `rwx`: `fault heap`
+  reads past the end of the heap and `fault code` writes into `main`, and
+  both say `still alive?`. There is no guard page below the stack either:
+  a stack overflow would run silently into the heap. Only addresses past the
+  bounds are caught.
+- The heap cannot grow past the stack: `heap 64 64` fails, because the
+  whole address space is 64 KB.
+
+### 7.3 Segmentation
+
+```
+glass$ vm seg=on
+glass$ seginfo
+pid 7 (seginfo): segmentation
+SEGMENT  VIRTUAL                BASE        SIZE    GROWS     PROT
+code     0x40001000-0x40003000  0x87aff000    8 KB  positive  r-x
+heap     0x40003000-0x40005000  0x87b05000    8 KB  positive  rw-
+stack    0x7fffc000-0x80000000  0x87b05000   16 KB  negative  rw-
+```
+
+This is the segment table of Figures 16.3-16.5. The code segment holds
+code and read-only data, the heap segment holds the data and the heap (it
+grows with `sbrk`), the stack segment the stack, which **grows negative**:
+its base is the physical address of its top, and an address inside it has a
+negative offset from the top:
+
+```
+pid 7 (seginfo), virtual address 0x7fffff3c
+  segment stack, grows negative: offset = 0x7fffff3c - 0x80000000 = -0xc4, |offset| <= size 0x4000
+  physical = base 0x87b05000 - 0xc4 = 0x87b04f3c
+```
+
+The book chooses the segment with the top bits of the address; GlassOS
+looks for the segment whose range contains it, which gives the same result.
+
+Here the bounds and the permissions work:
+
+| Program | Base and bounds | Segmentation |
+|---|---|---|
+| `fault heap` | `read 0`, `still alive?` | `in no segment, or beyond its size (segmentation fault)` |
+| `fault code` | the write succeeds | `segment code is r-x (protection fault)` |
+| `stack` | would run into the heap | `below the stack segment (stack overflow)` |
+
+The free space between heap and stack now takes no memory at all. It is
+also where the name "segmentation fault" comes from: an access outside every
+segment.
+
+### 7.4 A segment that grows, and external fragmentation
+
+`sbrk` makes the heap segment grow (`segsbrk`). If the pages right after its
+block are free, it grows in place; otherwise the kernel looks for a hole big
+enough, copies the segment there and changes its base (event `SEGMOVE`):
+the process does not notice, only its translation changes. If no hole is
+big enough, `sbrk` fails (event `SEGFAIL`), **even if the free memory as a
+whole would be enough**. This is **external fragmentation** (ch. 16.6).
+
+`demos/segmentation.txt` shows it with `hold KB T W`, which waits W ticks,
+takes KB of heap and keeps them for T ticks. Four processes take 200 KB each,
+two of them exit after 10 ticks, and at t=30 a fifth asks for 300 KB:
+
+```
+pid 14: sbrk(300 KB) failed: no hole is big enough
+segment memory 0x87aff000-0x87bff000: 256 pages of 4 KB, first fit
+  0x87aff000  jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj.......
+  0x87b3f000  ..................................................llllllllllllll
+  0x87b7f000  lllllllllllllllllllllllllllllllllllllllllll.....................
+  0x87bbf000  ....................................nnnnnnn.....................
+  ...
+free: 540 KB in 3 holes, the largest 228 KB
+```
+
+Each character is a page: the letter is the process (`a` = pid 1, `j` = pid
+10), `.` is free. There are 540 KB free, but the largest hole is 228 KB.
+
+**Compaction** (`compact`, or `hold ... compact`) moves all the blocks
+towards the start of the segment memory, so that the free space becomes a
+single hole. For each block it copies the memory and changes the base:
+
+```
+pid 14: compaction: 64 pages moved
+pid 14: 300 KB of heap
+  0x87aff000  jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjlllllll
+  0x87b3f000  llllllllllllllllllllllllllllllllllllllllllllllllllnnnnnnnnnnnnnn
+  0x87b7f000  nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+  0x87bbf000  nnnn............................................................
+free: 240 KB in 1 hole, the largest 240 KB
+```
+
+64 pages copied to satisfy one request: compaction works, but it is
+expensive, and the book suggests better placement policies instead
+(first fit, best fit, worst fit: lecture 6).
+
+### 7.5 Fork, exec and exit
+
+- `exec` builds the program with ordinary pages, then `segconvert` gives
+  each segment its block, copies the pages there and frees the old ones.
+  If a block does not fit, `exec` fails and the old program stays.
+- `fork` of a segmented process does the same for the child: same virtual
+  addresses (`mem & mem` prints the same address), different blocks.
+- The blocks belong to a page table: `uvmfree` frees them (`segfreeall`)
+  when the process ends or changes program. `freetree` does not hand pages of
+  the segment memory back to `kalloc`.
+
+| Event | When |
+|---|---|
+| `SEGMOVE pid= seg= from= to= pages=` | a segment moves (heap growth or compaction) |
+| `SEGFAIL ... pages= free= largest=` | no hole is big enough |
+| `COMPACT pages=` | after a compaction: the pages moved |
+
+## 8. Review questions
 
 1. What is the difference between a region and a page present in the page table? How can there be one without the other?
 2. Why, after a resolved page fault, does the program repeat the same instruction, while after a system call it continues from the next one?
@@ -771,6 +958,11 @@ TLB miss on the same page, while for swap it is still the same reference.
 16. The real kernel flushes the TLB at every context switch (`kvmuse`). What would it take to avoid it, and what would change in the demo of §6.5?
 17. With `asid=1` and 4 entries, two `wset 4 20` get 0%. Why don't the ASIDs help?
 18. When swap sends a page out, why must its translation leave the TLB? What would happen otherwise?
+19. With base and bounds, `fault code` writes into `main` and the process goes on. Why? Which mechanism of chapter 16 stops it?
+20. With `vm seg=bb asize=64`, `vmmap` of `heap 16 16` says that 5 of the 16 pages are in no region. What are they, and why does segmentation not waste them?
+21. Translate by hand the address `0x7ffff000` with the segment table of §7.3. Why is the offset negative?
+22. In the fragmentation demo there are 540 KB free and a request for 300 KB fails. How is it possible? What does compaction cost?
+23. When the kernel moves a segment (`SEGMOVE`), what changes for the process, and what does not?
 
 <details>
 <summary><b>Answers</b></summary>
@@ -842,6 +1034,30 @@ TLB miss on the same page, while for swap it is still the same reference.
     still in the TLB would let the process read and write that frame, now
     someone else's page. That is why `evict()` calls `tlbinval()`, and the
     real kernel does `sfence.vma`.
+19. Base and bounds protect only the edges of the address space: inside
+    the block every address is valid and everything is writable, code
+    included. Segmentation gives each segment its own permissions (protection
+    bits, ch. 16.5): the code segment is `r-x`, and the write is a
+    protection fault.
+20. They are page 0 of the address space, which no program uses (the code
+    starts at `0x40001000`), and the free space between the heap and the
+    stack (4 pages): base and bounds allocate the whole address space, used
+    or not. With
+    segmentation the free space is between two segments and takes no
+    physical memory.
+21. `0x7ffff000` is in the stack segment (`0x7fffc000-0x80000000`). The stack
+    grows negative: offset = `0x7ffff000 - 0x80000000` = -`0x1000`, and
+    `0x1000` is within the size `0x4000`. Physical = base `0x87b05000` -
+    `0x1000` = `0x87b04000`. The base of the stack is its top, and the
+    addresses inside it lie below it.
+22. The 540 KB are split into three holes, the largest 228 KB: a segment
+    needs **contiguous** memory, so none of them can hold 300 KB. This is
+    external fragmentation. Compaction copies 64 pages (256 KB) and updates
+    the bases and the page tables of the processes moved.
+23. For the process nothing visible changes: the virtual addresses, and so
+    its pointers, stay the same. The base of the segment changes, and with
+    it the physical address of every page (the PTEs). This is what makes
+    relocation possible (ch. 15.3).
 
 </details>
 
@@ -853,18 +1069,19 @@ TLB miss on the same page, while for swap it is still the same reference.
 | `kernel/swap.c`, `kernel/swap.h` | **new**: frame table, swap device, `swapfault`, page-in and page-out, the swap keys |
 | `kernel/replace.c` | **new**: the replacement policies `fifo`, `lru`, `opt`, `clock`, `random` |
 | `kernel/tlb.c` | **new**: the TLB model: lookup, replacement, flush, ASIDs, the TLB keys |
+| `kernel/seg.c`, `kernel/seg.h` | **new**: segment memory, base and bounds, segments, growth, compaction, `segs` and `xlate` |
 | `kernel/proc.h` | `struct region`, `rg[NREGION]` and `nfaults` in `struct proc`; the hot page, the counters and the future references for swap |
-| `kernel/exec.c` | builds the regions from the ELF segments; frees the frames of the old image |
-| `kernel/proc.c` | `kfork` copies the regions; `freeproc` frees the frames; `scheduler` calls `tlbswitch` |
-| `kernel/main.c` | calls `swapinit` and `tlbinit` |
+| `kernel/exec.c` | builds the regions from the ELF segments; frees the frames of the old image; with base and bounds the stack goes to the top of the block, then `segconvert` |
+| `kernel/proc.c` | `kfork` copies the regions and the segments; `freeproc` frees the frames; `scheduler` calls `tlbswitch` |
+| `kernel/main.c` | calls `swapinit`, `tlbinit` and `seginit` |
 | `kernel/trap.c` | page faults (`scause` 12, 13, 15) go to `userfault` |
-| `kernel/vm.c` | `walk` exported, `uvmunmap`, `userpage` allocates lazy pages; fork and exit know about pages in swap |
+| `kernel/vm.c` | `walk` exported, `uvmunmap`, `userpage` allocates lazy pages; fork and exit know about pages in swap; pages of the segment memory are not given back to `kalloc` |
 | `kernel/syscall.c`, `kernel/sched.c` | three new calls; the memory keys go to `vmctl` |
 | `user/umalloc.c` | **new**: `malloc` and `free` |
-| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c` | **new**: the demo programs |
-| `user/sh.c` | `vm`, `vmmap`, `vtop`, `vmstat` commands |
+| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c`, `seginfo.c`, `hold.c` | **new**: the demo programs |
+| `user/sh.c` | `vm`, `vmmap`, `vtop`, `vmstat`, `segs`, `xlate`, `compact` commands |
 | `tools/paging.py` | **new**: rebuilds the output of `paging-policy.py` from the `REF` events; `run.sh` calls it |
-| `demos/address-space.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 7, 8 and 9 |
+| `demos/address-space.txt`, `segmentation.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 5, 7, 8 and 9 |
 
 ## Appendix B. New system calls, keys and events
 
@@ -890,6 +1107,10 @@ Numbers 15 to 19 stay free for the labs.
 | `SC_TLBREPL` (23) | `vm tlbreplace=P` | TLB replacement: `TP_LRU` 0, `TP_FIFO` 1, `TP_RANDOM` 2 |
 | `SC_ASID` (24) | `vm asid=0\|1` | entries tagged with the ASID (1) or flush at every context switch (0) |
 | `SC_TLBSTAT` (25) | (used by `tlb`) | returns the caller's TLB misses; -1 if the model is off |
+| `SC_SEGMODE` (26) | `vm seg=off\|bb\|on asize=KB` | how the next programs are placed: `SEG_OFF` 0 (paging), `SEG_BB` 1, `SEG_ON` 2 |
+| `SC_SEGSHOW` (27) | `segs [PID]` | segment table of a process; with 0, the map of the segment memory |
+| `SC_XLATE` (28) | `xlate PID ADDR` | translation with base and bounds or with the segment table |
+| `SC_COMPACT` (29) | `compact` | compacts the segment memory; returns the pages moved |
 
 | Event | When |
 |---|---|
@@ -902,3 +1123,6 @@ Numbers 15 to 19 stay free for the labs.
 | `TLB pid= page= hit\|miss victim=` | every lookup of the TLB model (§6) |
 | `TLBFLUSH pid=` | the model's TLB is flushed at a context switch |
 | `TLBPOLICY size= replace= asid=` | at `vm tlb=` |
+| `SEGMOVE pid= seg= from= to= pages=` | a segment moves to another block (§7.4) |
+| `SEGFAIL ... pages= free= largest=` | no hole is big enough for a segment |
+| `COMPACT pages=` | after a compaction |

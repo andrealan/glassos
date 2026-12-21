@@ -99,14 +99,27 @@ void userfault(struct proc *p, uint64 scause, uint64 va)
           access, va, r_sepc());
   switch (f) {
   case F_SEGV:
-    kprintf("no region contains this address (segmentation fault)");
+    if (p->segs.mode == SEG_BB)
+      kprintf("beyond the bounds (base and bounds)");
+    else if (p->segs.mode)
+      kprintf("in no segment, or beyond its size (segmentation fault)");
+    else
+      kprintf("no region contains this address (segmentation fault)");
     break;
   case F_PROT:
+    if (p->segs.mode == SEG_ON) {
+      int s = r == RG_CODE || r == RG_RODATA ? SEG_CODE : r == RG_STACK ? SEG_STACK : SEG_HEAP;
+      permstr(p->segs.s[s].perm, perm);
+      kprintf("segment %s is %s (protection fault)", s == SEG_CODE ? "code" :
+              s == SEG_STACK ? "stack" : "heap", perm);
+      break;
+    }
     permstr(p->rg[r].perm, perm);
     kprintf("region %s is %s (protection fault)", rgname[r], perm);
     break;
   case F_STACK:
-    kprintf("guard page below the stack (stack overflow)");
+    kprintf(p->segs.mode ? "below the stack segment (stack overflow)"
+                         : "guard page below the stack (stack overflow)");
     break;
   default:
     kprintf("out of physical memory");
@@ -126,6 +139,13 @@ long vmsbrk(long n)
   if (n > 0 && (uint64)n > p->rg[RG_GUARD].start - old)
     return -1;
   uint64 new = old + n;
+  if (p->segs.mode) {   // base and bounds or segments: kernel/seg.c
+    if (segsbrk(p, new) < 0)
+      return -1;
+    h->end = new;
+    trace("SBRK pid=%d old=0x%lx new=0x%lx", p->pid, old, new);
+    return old;
+  }
   if (n > 0 && !mem_lazy && !vmtracked()) {   // with swap or the TLB on, always on demand
     for (uint64 va = PGROUNDUP(old); va < PGROUNDUP(new); va += PGSIZE)
       if (uvmmap(p->pagetable, va, h->perm | PTE_U) < 0) {
@@ -153,8 +173,11 @@ long vmctl(int key, long a, long b)
   case SC_VMSHOW:
     kprintf("memory: lazy=%d (heap pages %s)\n", mem_lazy,
             mem_lazy || vmtracked() ? "allocated at the first access" : "allocated by sbrk");
+    segshowmode();
     return swapctl(key, a, b);
   }
+  if (key >= SC_SEGMODE && key <= SC_COMPACT)
+    return segctl(key, a, b);
   return swapctl(key, a, b);   // the swap keys: kernel/swap.c
 }
 
@@ -185,6 +208,7 @@ int vmmap(int pid)
     return -1;
   pagetable_t pt = p->pagetable;
   kprintf("pid %d (%s): page table 0x%lx, heap %s\n", p->pid, p->name, (uint64)pt,
+          p->segs.mode == SEG_BB ? "in the base and bounds block" : p->segs.mode ? "a segment" :
           mem_frames ? "managed by swap" : tlb_size ? "tracked by the TLB model" : mem_lazy ? "lazy" : "eager");
   kprintf("REGION  START       END         PERM  PAGES  PRESENT  SWAPPED\n");
   int total = 0, swapped = 0;
@@ -212,6 +236,13 @@ int vmmap(int pid)
   }
   kprintf("present pages: %d (%d KB), in swap: %d; page faults resolved: %d\n",
           total, total * 4, swapped, p->nfaults);
+  if (p->segs.mode == SEG_BB) {
+    int all = countpages(pt, p->segs.s[0].vstart, p->segs.s[0].vend, PTE_V);
+    kprintf("base and bounds: %d pages allocated, %d of them in no region "
+            "(unused: page 0, the free space between heap and stack)\n", all, all - total);
+  } else if (p->segs.mode) {
+    kprintf("segments: \"segs %d\" shows the segment table\n", p->pid);
+  }
   swapstats(p);
   kprintf("page table: %d pages (%d KB) = 1 root + %d level-1 + %d level-0\n",
           1 + l1 + l0, (1 + l1 + l0) * 4, l1, l0);

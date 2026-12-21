@@ -30,7 +30,7 @@ validi.
 | Blocco | Lezioni | OSTEP | Argomento | Cartella | Stato |
 |---|---|---|---|---|---|
 | 1 | 1-3 | cap. 4-9 | processi, limited direct execution, scheduling | [`block1/`](block1/README.it.md) | completo |
-| 2 | 4-9 | cap. 13-23 | memoria: spazi di indirizzamento, paginazione, TLB, swap | [`block2/`](block2/README.it.md) | in corso: lezioni 4, 7, 8 e 9 |
+| 2 | 4-9 | cap. 13-23 | memoria: spazi di indirizzamento, paginazione, TLB, swap | [`block2/`](block2/README.it.md) | in corso: lezioni 4, 5, 7, 8 e 9 |
 | 3 | 10-15 | cap. 10, 26-32 | concorrenza: più CPU, lock, condition variable, semafori | | previsto |
 | 4 | 16-18 | cap. 36-38 | dispositivi, dischi, RAID | | previsto |
 | 5 | 19-22 | cap. 39-42 | file system | | previsto |
@@ -76,8 +76,8 @@ Gli altri capitoli:
 |---|---|---|---|---|---|
 | 13 | Spazi di indirizzamento | 2 | regioni (codice, rodata, dati, heap, guardia, stack), `vmmap` | fatto | |
 | 14 | API della memoria | 2 | `sbrk`, `malloc` utente, accessi non validi spiegati dal kernel | fatto | `null.c` |
-| 15 | Traduzione degli indirizzi | 2 | modalità base & bounds | previsto | `relocation.py` |
-| 16 | Segmentazione | 2 | modalità segmentazione (codice, heap, stack) | previsto | `segmentation.py` |
+| 15 | Traduzione degli indirizzi | 2 | modalità base & bounds, `xlate` | fatto | `relocation.py` |
+| 16 | Segmentazione | 2 | modalità segmentazione (codice, heap, stack), frammentazione esterna, compattazione | fatto | `segmentation.py` |
 | 17 | Gestione dello spazio libero | 2 | `malloc` con first, best e worst fit, coalescing | previsto | `malloc.py` |
 | 18 | Paginazione | 2 | `vtop`: la traduzione livello per livello | fatto | `paging-linear-translate.py` |
 | 19 | TLB | 2 | un modello di TLB con contatori di hit e miss: dimensione, LRU / FIFO / random, flush o ASID | fatto | `tlb.c` |

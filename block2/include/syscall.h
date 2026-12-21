@@ -50,6 +50,10 @@
 #define SC_TLBREPL 23   // a = TLB replacement policy (TP_*)
 #define SC_ASID    24   // a = 1: TLB entries tagged with the ASID, no flush on a context switch
 #define SC_TLBSTAT 25   // returns the caller's TLB misses
+#define SC_SEGMODE 26   // a = SEG_* for the next programs, b = base and bounds address space in KB
+#define SC_SEGSHOW 27   // print the segments of pid a (0: the segment memory)
+#define SC_XLATE   28   // translate address b of pid a with its base and bounds or segments
+#define SC_COMPACT 29   // compact the segment memory; returns the pages moved
 
 // Page replacement policies (OSTEP ch. 22)
 #define RP_FIFO    0
@@ -64,6 +68,11 @@
 #define TP_FIFO    1
 #define TP_RANDOM  2
 #define TP_COUNT   3
+
+// Memory organisation of the next programs (SC_SEGMODE).
+#define SEG_OFF    0   // paging
+#define SEG_BB     1   // base and bounds
+#define SEG_ON     2   // segmentation: code, heap, stack
 
 // Scheduling policies (OSTEP ch. 7, 8, 9)
 #define SP_FIFO     0

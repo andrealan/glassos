@@ -6,6 +6,7 @@
 #include "riscv.h"
 #include "proc.h"
 #include "elf.h"
+#include "../include/syscall.h"
 
 struct progent {
   const char *name;
@@ -50,6 +51,10 @@ int kexec(struct proc *p, const char *path, char **argv)
   struct region rg[NREGION];
   memset(rg, 0, sizeof(rg));
   uint64 top = 0;   // end of the loaded segments: the heap starts after it
+  // With base and bounds the address space is small: the stack is at its top.
+  uint64 stop = mem_seg == SEG_BB ? USER_BASE + (uint64)bb_pages * PGSIZE : USER_TOP;
+  struct segtab segs;
+  segs.mode = SEG_OFF;
 
   // Load the program's segments.
   for (int i = 0; i < eh->phnum; i++) {
@@ -57,7 +62,7 @@ int kexec(struct proc *p, const char *path, char **argv)
     if (ph->type != PT_LOAD || ph->memsz == 0)
       continue;
     if (ph->memsz < ph->filesz || ph->vaddr < USER_BASE ||
-        ph->vaddr + ph->memsz > USER_TOP - USTACK_PAGES * PGSIZE)
+        ph->vaddr + ph->memsz > stop - USTACK_PAGES * PGSIZE)
       goto bad;
     int perm = PTE_U;
     if (ph->flags & PF_R) perm |= PTE_R;
@@ -81,19 +86,21 @@ int kexec(struct proc *p, const char *path, char **argv)
   // The heap starts empty on the page after the program; sbrk() moves its end.
   rg[RG_HEAP].start = rg[RG_HEAP].end = PGROUNDUP(top);
   rg[RG_HEAP].perm = PTE_R | PTE_W;
-  rg[RG_STACK].start = USER_TOP - USTACK_PAGES * PGSIZE;
-  rg[RG_STACK].end = USER_TOP;
+  rg[RG_STACK].start = stop - USTACK_PAGES * PGSIZE;
+  rg[RG_STACK].end = stop;
   rg[RG_STACK].perm = PTE_R | PTE_W;
   rg[RG_GUARD].start = rg[RG_STACK].start - PGSIZE;   // never mapped
   rg[RG_GUARD].end = rg[RG_STACK].start;
+  if (mem_seg == SEG_BB)   // the whole block is mapped: no guard page is possible
+    rg[RG_GUARD].start = rg[RG_GUARD].end;
 
   // User stack at the top of the address space.
   for (int i = 1; i <= USTACK_PAGES; i++)
-    if (uvmmap(pt, USER_TOP - i * PGSIZE, PTE_U | PTE_R | PTE_W) < 0)
+    if (uvmmap(pt, stop - i * PGSIZE, PTE_U | PTE_R | PTE_W) < 0)
       goto bad;
 
   // Copy the arguments onto the stack: first the strings, then the argv array.
-  uint64 sp = USER_TOP;
+  uint64 sp = stop;
   uint64 ustack[MAXARG + 1];
   int argc;
   for (argc = 0; argv[argc]; argc++) {
@@ -108,6 +115,10 @@ int kexec(struct proc *p, const char *path, char **argv)
   ustack[argc] = 0;
   sp = (sp - (argc + 1) * sizeof(uint64)) & ~0xFUL;
   if (copyout(pt, sp, ustack, (argc + 1) * sizeof(uint64)) < 0)
+    goto bad;
+
+  // Base and bounds or segments: the pages move to contiguous blocks.
+  if (mem_seg && segconvert(pt, rg, mem_seg, bb_pages, &segs) < 0)
     goto bad;
 
   // Trace: EXEC pid=.. name=.. args=a,b,c
@@ -126,6 +137,7 @@ int kexec(struct proc *p, const char *path, char **argv)
   pagetable_t old = p->pagetable;
   p->pagetable = pt;
   memmove(p->rg, rg, sizeof(rg));
+  p->segs = segs;
   p->nfaults = 0;
   swapforget(p);      // the old heap's frames are free again
   p->refs = p->hits = p->misses = 0;

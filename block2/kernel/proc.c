@@ -221,6 +221,12 @@ int kfork(void)
     return -1;
   }
   memmove(np->rg, p->rg, sizeof(p->rg));
+  // A segmented parent has a segmented child: its copy gets its own blocks.
+  if (p->segs.mode && segconvert(np->pagetable, np->rg, p->segs.mode,
+                                 (p->segs.s[0].vend - p->segs.s[0].vstart) / PGSIZE, &np->segs) < 0) {
+    freeproc(np);
+    return -1;
+  }
   uint64 ksp = np->tf.kernel_sp;
   np->tf = p->tf;
   np->tf.kernel_sp = ksp;

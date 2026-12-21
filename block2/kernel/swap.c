@@ -386,7 +386,7 @@ long swapctl(int key, long a, long b)
   struct proc *p;
   switch (key) {
   case SC_FRAMES:
-    if (a < 0 || a > NFRAME)
+    if (a < 0 || a > NFRAME || (a && mem_seg))
       return -1;
     mem_frames = a;
     memset(&st, 0, sizeof(st));

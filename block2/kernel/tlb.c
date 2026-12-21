@@ -205,7 +205,7 @@ long tlbctl(int key, long a, long b)
   (void)b;
   switch (key) {
   case SC_TLB:
-    if (a < 0 || a > NTLB)
+    if (a < 0 || a > NTLB || (a && mem_seg))
       return -1;
     tlb_size = a;
     reset();

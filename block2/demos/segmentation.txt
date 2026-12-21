@@ -1,0 +1,23 @@
+# Lecture 5 - Base and bounds (OSTEP ch. 15) and segmentation (ch. 16)
+# Base and bounds: the whole address space (64 KB: code at the bottom,
+# stack at the top) is one contiguous block of physical memory.
+vm seg=bb asize=64
+seginfo
+heap 16 16
+# No protection inside the block: reading past the heap and writing into
+# the code are not stopped.
+fault heap
+fault code
+# Segmentation: code, heap and stack, each in its own block, with its own
+# size and permissions. The stack grows negative.
+vm seg=on
+seginfo
+fault heap
+fault code
+# External fragmentation (ch. 16.6): four processes take 200 KB of heap
+# each, two of them exit after 10 ticks. At t=30 the fifth asks for 300 KB:
+# there are 540 KB free, but in three holes. It asks for a compaction.
+trace on
+hold 200 60 & hold 200 10 & hold 200 60 & hold 200 10 & hold 300 0 30 compact
+trace off
+vm seg=off

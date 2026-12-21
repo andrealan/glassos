@@ -2,6 +2,7 @@
 #ifndef GLASSOS_PROC_H
 #define GLASSOS_PROC_H
 #include "types.h"
+#include "seg.h"
 
 // Registers saved by swtch() during a context switch (OSTEP ch. 6).
 struct context {
@@ -45,6 +46,7 @@ struct proc {
   pagetable_t pagetable;
   struct region rg[NREGION]; // the heap ends at rg[RG_HEAP].end, the "break"
   int nfaults;              // page faults resolved by allocating a page
+  struct segtab segs;       // base and bounds or segments: kernel/seg.c
   // Swap (kernel/swap.c): the page in use, references, the OPT "oracle"
   uint64 hot;               // the only managed heap page valid right now
   uint64 refs, hits, misses;
