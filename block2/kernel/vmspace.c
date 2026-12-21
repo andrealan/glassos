@@ -59,8 +59,8 @@ static int fault(struct proc *p, uint64 va, int need, int *region)
   if ((p->rg[r].perm & need) != need)
     return F_PROT;
   pte_t *pte = walk(p->pagetable, va, 0);
-  if (r == RG_HEAP && (mem_frames || (pte && (*pte & (PTE_TRK | PTE_SWAP))))) {
-    int s = swapfault(p, va);   // a heap page managed by swap: kernel/swap.c
+  if (r == RG_HEAP && (vmtracked() || (pte && (*pte & (PTE_TRK | PTE_SWAP))))) {
+    int s = swapfault(p, va);   // a heap page tracked by swap or the TLB: kernel/swap.c
     return s == 0 ? F_OK : s == 2 ? F_PROT : F_NOMEM;
   }
   if (pte && (*pte & PTE_V))
@@ -76,7 +76,7 @@ static int fault(struct proc *p, uint64 va, int need, int *region)
 int vmfault(struct proc *p, uint64 va, int need)
 {
   int r, f = fault(p, va, need, &r);
-  if (f != F_OK || !mem_frames)   // with swap on, REF events say it all
+  if (f != F_OK || !vmtracked())   // with swap or the TLB on, REF and TLB events say it all
   trace("FAULT pid=%d va=0x%lx region=%s type=%s from=kernel", p->pid, va,
         r >= 0 ? rgname[r] : "none", fname[f]);
   return f == F_OK ? 0 : -1;
@@ -88,7 +88,7 @@ void userfault(struct proc *p, uint64 scause, uint64 va)
   int need = scause == 12 ? PTE_X : scause == 13 ? PTE_R : PTE_W;
   const char *access = scause == 12 ? "execute" : scause == 13 ? "read" : "write";
   int r, f = fault(p, va, need, &r);
-  if (f != F_OK || !mem_frames)
+  if (f != F_OK || !vmtracked())
   trace("FAULT pid=%d va=0x%lx region=%s type=%s", p->pid, va,
         r >= 0 ? rgname[r] : "none", fname[f]);
   if (f == F_OK)
@@ -126,7 +126,7 @@ long vmsbrk(long n)
   if (n > 0 && (uint64)n > p->rg[RG_GUARD].start - old)
     return -1;
   uint64 new = old + n;
-  if (n > 0 && !mem_lazy && !mem_frames) {   // with swap on, always on demand
+  if (n > 0 && !mem_lazy && !vmtracked()) {   // with swap or the TLB on, always on demand
     for (uint64 va = PGROUNDUP(old); va < PGROUNDUP(new); va += PGSIZE)
       if (uvmmap(p->pagetable, va, h->perm | PTE_U) < 0) {
         uvmunmap(p->pagetable, PGROUNDUP(old), va);
@@ -152,7 +152,7 @@ long vmctl(int key, long a, long b)
     return 0;
   case SC_VMSHOW:
     kprintf("memory: lazy=%d (heap pages %s)\n", mem_lazy,
-            mem_lazy || mem_frames ? "allocated at the first access" : "allocated by sbrk");
+            mem_lazy || vmtracked() ? "allocated at the first access" : "allocated by sbrk");
     return swapctl(key, a, b);
   }
   return swapctl(key, a, b);   // the swap keys: kernel/swap.c
@@ -185,7 +185,7 @@ int vmmap(int pid)
     return -1;
   pagetable_t pt = p->pagetable;
   kprintf("pid %d (%s): page table 0x%lx, heap %s\n", p->pid, p->name, (uint64)pt,
-          mem_frames ? "managed by swap" : mem_lazy ? "lazy" : "eager");
+          mem_frames ? "managed by swap" : tlb_size ? "tracked by the TLB model" : mem_lazy ? "lazy" : "eager");
   kprintf("REGION  START       END         PERM  PAGES  PRESENT  SWAPPED\n");
   int total = 0, swapped = 0;
   for (int i = 0; i < NREGION; i++) {

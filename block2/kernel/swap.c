@@ -121,6 +121,11 @@ static void cool(struct proc *p)
   p->hot = 0;
 }
 
+void swapcool(struct proc *p) { cool(p); }
+
+// Heap pages go through swapfault() when swap or the TLB model is on.
+int vmtracked(void) { return mem_frames || tlb_size; }
+
 static void heat(struct proc *p, uint64 va, pte_t *pte)
 {
   cool(p);
@@ -143,6 +148,7 @@ static int evict(struct frame *f)
   *pte = PA2PTE((uint64)slot << 12) | (PTE_FLAGS(*pte) & ~(PTE_V | PTE_TRK)) | PTE_SWAP;
   if (q->hot == f->va)
     q->hot = 0;
+  tlbinval(q, f->va);   // the translation is no longer good
   st.pageouts++;
   trace("EVICT pid=%d page=%d slot=%d", q->pid, pageno(q, f->va), slot);
   f->p = 0;
@@ -233,29 +239,44 @@ int swapfault(struct proc *p, uint64 va)
   if (*pte & PTE_V)
     return 2;   // valid already: the fault was about permissions
 
-  refclock++;
-  st.refs++;
-  p->refs++;
+  tlbref(p, va);   // the TLB model sees the access: kernel/tlb.c
+  if ((*pte & PTE_TRK) && va == p->lastva) {
+    // The same page as the last reference: it had stopped being valid
+    // because of the TLB model (a flush), not because the program moved.
+    heat(p, va, pte);
+    return 0;
+  }
+  p->lastva = va;
+  int swapping = mem_frames != 0;   // otherwise only the TLB is on: no frame limit
+  if (swapping) {
+    refclock++;
+    st.refs++;
+    p->refs++;
+  }
   if (*pte & PTE_TRK) {   // resident: just a reference
     struct frame *f = findframe(p, va);
     if (f) {
       f->lastref = refclock;
       f->use = 1;
     }
-    st.hits++;
-    p->hits++;
     heat(p, va, pte);
-    tracemem(p, va, 1, -1);
+    if (swapping) {
+      st.hits++;
+      p->hits++;
+      tracemem(p, va, 1, -1);
+    }
     return 0;
   }
 
   // Miss: the page is in swap, or has never been touched.
-  st.misses++;
-  p->misses++;
-  int victim, ios = 0;
-  struct frame *f = getframe(p, &victim, &ios);
-  if (!f)
-    return 1;
+  int victim = -1, ios = 0;
+  struct frame *f = 0;
+  if (swapping) {
+    st.misses++;
+    p->misses++;
+    if (!(f = getframe(p, &victim, &ios)))
+      return 1;
+  }
   char *mem = kalloc();
   if (!mem)
     return 1;
@@ -268,12 +289,15 @@ int swapfault(struct proc *p, uint64 va)
   }
   // otherwise demand zero: kalloc has cleared the page
   *pte = PA2PTE(mem) | PTE_R | PTE_W | PTE_U | PTE_A | PTE_D | PTE_TRK;
-  f->p = p;
-  f->va = va;
-  f->loaded = f->lastref = refclock;
-  f->use = 1;
+  if (f) {
+    f->p = p;
+    f->va = va;
+    f->loaded = f->lastref = refclock;
+    f->use = 1;
+  }
   heat(p, va, pte);
-  tracemem(p, va, 0, victim);
+  if (swapping)
+    tracemem(p, va, 0, victim);
   diskwait(p, ios);
   return 0;
 }
@@ -286,6 +310,8 @@ void swapforget(struct proc *p)
     if (frames[i].p == p)
       frames[i].p = 0;
   p->hot = 0;
+  p->lastva = 0;
+  tlbforget(p);
 }
 
 // sbrk with a negative argument: free the managed pages in [from, to).
@@ -303,6 +329,7 @@ void swaprelease(struct proc *p, uint64 from, uint64 to)
       *pte = 0;
       if (p->hot == va)
         p->hot = 0;
+      tlbinval(p, va);
     } else if (*pte & PTE_SWAP) {
       swapfreeslot(PTE2PA(*pte) >> 12);
       *pte = 0;
@@ -330,6 +357,10 @@ void swapstats(struct proc *p)
 
 static void showstats(struct proc *p)
 {
+  if (tlb_size)
+    tlbstats(p);
+  if (!mem_frames && (p ? !p->refs : !st.refs))
+    return;   // swap off: nothing to say
   uint64 refs = p ? p->refs : st.refs, hits = p ? p->hits : st.hits;
   uint64 misses = p ? p->misses : st.misses;
   if (p)
@@ -393,7 +424,8 @@ long swapctl(int key, long a, long b)
   case SC_VMSHOW:
     kprintf("swap: frames=%d%s replace=%s disk=%d\n", mem_frames,
             mem_frames ? "" : " (no limit: swap off)", repl->name, mem_disk);
+    tlbshow();
     return 0;
   }
-  return -1;
+  return tlbctl(key, a, b);
 }

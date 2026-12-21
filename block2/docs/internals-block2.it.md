@@ -11,9 +11,10 @@ processi, trap, scheduler e demo funzionano come prima, e la
 riferimento per quelle parti. Questa dispensa descrive solo ciò che è nuovo.
 
 **Stato:** le lezioni 4 (spazio di indirizzamento e API della memoria), 7
-(paginazione e tabelle multilivello) e 9 (swap e politiche di rimpiazzamento)
-sono pronte. Seguiranno base & bounds e segmentazione (lezione 5), gestione
-dello spazio libero (6) e TLB (8).
+(paginazione e tabelle multilivello), 8 (il TLB) e 9 (swap e politiche di
+rimpiazzamento) sono pronte. Seguiranno base & bounds e segmentazione
+(lezione 5) e gestione dello spazio libero (6). In questa dispensa il TLB
+viene dopo lo swap perché il suo modello usa un meccanismo dello swap (§5.3).
 
 ## Indice
 
@@ -23,7 +24,8 @@ dello spazio libero (6) e TLB (8).
 3. [I page fault](#3-i-page-fault-cap-14-e-21) (cap. 14 e 21)
 4. [La paginazione vista da dentro: `vtop`](#4-la-paginazione-vista-da-dentro-vtop-cap-18-e-20) (cap. 18 e 20)
 5. [Lo swap: meccanismi e politiche](#5-lo-swap-meccanismi-e-politiche-cap-21-e-22) (cap. 21 e 22)
-6. [Domande di ripasso](#6-domande-di-ripasso)
+6. [Il TLB](#6-il-tlb-cap-19) (cap. 19)
+7. [Domande di ripasso](#7-domande-di-ripasso)
 
 Appendici: [A. File nuovi e modificati](#appendice-a-file-nuovi-e-modificati) ·
 [B. Chiamate di sistema, chiavi e eventi nuovi](#appendice-b-chiamate-di-sistema-chiavi-ed-eventi-nuovi)
@@ -46,12 +48,14 @@ ogni processo, e lo mostra:
 | "load page fault": nessuna spiegazione | il kernel dice perché: nessuna regione, permesso sbagliato, stack esaurito |
 | la tabella delle pagine si guarda solo con gdb | `vmmap` mostra regioni e pagine, `vtop` mostra la traduzione livello per livello |
 | un processo può usare tutta la memoria libera | con `vm frames=N` lo heap ha N frame: le altre pagine vanno nello **swap**, e una politica di rimpiazzamento sceglie quali |
+| il TLB è invisibile | con `vm tlb=N` un **modello del TLB** conta hit e miss delle pagine dello heap |
 
-Le righe di avvio del blocco 2 hanno due righe in più:
+Le righe di avvio del blocco 2 hanno tre righe in più:
 
 ```
 [boot] vm       ch. 13-16 regions: code rodata data heap guard stack; heap allocated by sbrk
 [boot] swap     ch. 21-22 swap device: 1024 slots of 4 KB (4 MB) in RAM; policies: fifo lru opt clock random
+[boot] tlb      ch. 19    software TLB model, off: up to 64 entries, lru fifo random, asid
 ```
 
 ## 1. Lo spazio di indirizzamento: le regioni (cap. 13)
@@ -134,7 +138,7 @@ a linear table for the same 1 GB would take 262144 entries x 8 bytes = 2048 KB
 - `END` è preciso al byte: il codice della shell finisce a `0x400023e2`, a metà
   della seconda pagina.
 - La prima riga dice come viene allocato lo heap: `eager` (da `sbrk`), `lazy`
-  (§3.3) o `managed by swap` (§5).
+  (§3.3), `managed by swap` (§5) o `tracked by the TLB model` (§6).
 - Le ultime due righe riguardano la tabella delle pagine (§4.3).
 
 Con `vmmap PID` si guarda un altro processo; `vmmap` da solo mostra la shell.
@@ -608,7 +612,162 @@ stesso, ma il tempo quasi triplica e se ne va ad aspettare il disco. È il
 in memoria. I rimedi del libro sono eseguire meno processi (*admission
 control*) o comprare memoria: qui, `wset 3 10` da solo con 4 frame torna al 90%.
 
-## 6. Domande di ripasso
+## 6. Il TLB (cap. 19)
+
+> **In breve.** OSTEP cap. 19 (paginazione: traduzioni più veloci, il TLB).
+> File: `kernel/tlb.c`, `kernel/swap.c` (`swapfault`), `kernel/proc.c` (`scheduler`), `kernel/vm.c` (`kvmuse`).
+> Comandi: `vm tlb=N tlbreplace=P asid=0|1`, `vmstat`. Programmi: `tlb`, `wset`.
+
+### 6.1 L'idea
+
+`vtop` (§4.2) mostra il prezzo della paginazione: ogni indirizzo costa tre
+accessi alla tabella delle pagine prima dell'accesso vero. Il **TLB** è una
+piccola cache di traduzioni dentro la CPU: con un hit la traduzione è
+immediata, con un miss si percorre la tabella e la traduzione entra nel TLB,
+al posto di un'altra.
+
+In RISC-V il TLB è **gestito dall'hardware** (OSTEP §19.3): a un miss è la
+CPU stessa a percorrere la tabella Sv39, come in x86. Al kernel resta un
+solo compito: quando cambia una PTE o la tabella delle pagine, deve dire alla
+CPU che le traduzioni vecchie non valgono più, con l'istruzione `sfence.vma`.
+GlassOS lo fa dopo ogni modifica a una PTE (page fault, `sbrk`, swap) e in
+`kvmuse`, a ogni context switch: GlassOS non usa il campo ASID di `satp`,
+quindi un cambio di processo svuota tutto il TLB.
+
+### 6.2 Perché un modello, e come vede gli accessi
+
+Il TLB che QEMU emula non si può osservare: nessuna istruzione dice se una
+traduzione è stata un hit o un miss, e i tempi di QEMU non hanno niente a che
+fare con una CPU vera (l'homework del capitolo misura i tempi su una
+macchina vera). Per questo GlassOS ha un **modello software** di TLB, in
+`kernel/tlb.c`, per le pagine dello heap (come un TLB dei dati: codice e
+stack non si contano).
+
+Il modello vede gli accessi con il trucco dello swap (§5.3): delle pagine di
+heap di ogni processo solo quella "calda" è valida, quindi ogni cambio di
+pagina dà un fault e `swapfault()` chiama `tlbref()`. Gli accessi di fila
+alla stessa pagina sono sempre hit, perché la voce è appena stata usata:
+basta contare i cambi di pagina.
+
+Per restare esatto il modello rispetta una regola: **una pagina calda valida
+è sempre nel TLB**. Quando una voce esce dal TLB (rimpiazzamento, flush,
+page-out), la sua pagina smette di essere valida nella tabella, così il
+prossimo accesso dà un fault e il modello conta un miss.
+
+```
+glass$ vm tlb=8
+memory: lazy=0 (heap pages allocated at the first access)
+swap: frames=0 (no limit: swap off) replace=fifo disk=0
+tlb: 8 entries, replace=lru, asid=0 (flush on every context switch)
+```
+
+- `tlb=N`: voci del modello (al massimo 64; 0 = spento, il default).
+- `tlbreplace=lru|fifo|random`: chi esce quando il TLB è pieno (§19.7).
+- `asid=0|1`: se le voci portano l'ASID del processo (§6.5).
+
+All'avvio:
+
+```
+[boot] tlb      ch. 19    software TLB model, off: up to 64 entries, lru fifo random, asid
+```
+
+### 6.3 Località spaziale: l'array del §19.2
+
+L'esempio del libro scorre un array di 10 interi su pagine di 16 byte.
+`tlb array N SIZE OFF` fa lo stesso con pagine di 4 KB: scalando tutto di
+256, gli elementi diventano di 1024 byte e l'array comincia a 1024 byte
+dall'inizio di una pagina.
+
+```
+glass$ tlb array 10 1024 1024
+array of 10 elements of 1024 bytes, from byte 1024 of page 0
+  a[0]  page 0  miss
+  a[1]  page 0  hit
+  a[2]  page 0  hit
+  a[3]  page 1  miss
+  ...
+  a[7]  page 2  miss
+  a[8]  page 2  hit
+  a[9]  page 2  hit
+ pages  accesses  misses  hit rate  memory accesses per access
+     3        10       3   70.00%     1.90
+```
+
+Miss, hit, hit, miss, hit, hit, hit, miss, hit, hit: 70%, come nel libro.
+L'ultima colonna è il costo: ogni accesso è un accesso alla memoria, più tre
+per ogni miss (il percorso della tabella). Senza TLB sarebbe 4.
+
+### 6.4 La dimensione del TLB: l'homework del cap. 19
+
+L'homework misura, su una macchina vera, il tempo per accesso al crescere
+delle pagine toccate: quando le pagine superano le voci del TLB il tempo fa
+un salto. `tlb sweep MAX R` fa lo stesso contando i miss invece dei
+nanosecondi: un intero per pagina, R giri dopo un giro di riscaldamento, per
+1, 2, 4, ... MAX pagine.
+
+Con `vm tlb=8` (misurato):
+
+| Pagine | Hit rate LRU | Hit rate random |
+|---|---|---|
+| 1, 2, 4, 8 | 100% | 100% |
+| 16 | 0% | 18% |
+| 32 | 0% | 2% |
+| 64 | 0% | 0% |
+
+- Il gradino sta alla dimensione del TLB: è così che l'homework la trova.
+- Con LRU, appena le pagine superano le voci, l'hit rate crolla a 0: è il
+  carico **looping** del §5.6, in cui LRU butta fuori sempre la pagina che
+  serve subito dopo. Random peggiora più dolcemente. OSTEP §19.7 cita
+  proprio questo caso.
+
+### 6.5 Context switch e ASID
+
+Il TLB contiene traduzioni di uno spazio di indirizzamento: la pagina 0 dello
+heap del processo 3 e la pagina 0 del processo 4 hanno lo stesso VPN e frame
+diversi. OSTEP §19.5 dà due soluzioni: svuotare il TLB a ogni cambio, o
+marcare ogni voce con un **ASID** (address space identifier). Con `asid=0`
+il modello svuota il TLB a ogni cambio (evento `TLBFLUSH`); con `asid=1` una
+voce vale solo per il processo con il suo ASID (in GlassOS, il pid).
+
+`demos/tlb.txt` esegue due `wset 4 20` (4 pagine ciascuno, una pagina per
+tick) in round robin:
+
+| Configurazione | Hit rate di ciascun job |
+|---|---|
+| `tlb=8 asid=0`, `q=1` | 0%: a ogni tick un cambio, a ogni cambio un flush |
+| `tlb=8 asid=0`, `q=10` | 60%: un flush ogni 10 tick, poi 4 miss per riempire |
+| `tlb=8 asid=1`, `q=1` | 95%: le 8 pagine dei due ci stanno, solo i primi 4 miss |
+| `tlb=4 asid=1`, `q=1` | 0%: gli ASID non fanno spazio, 8 pagine in 4 voci |
+
+`vmstat` riassume:
+
+```
+glass$ vmstat
+TLB 160 lookups, 152 hits, 8 misses, hit rate 95.00%
+context switches 164, TLB flushes 0
+```
+
+### 6.6 Swap e TLB insieme
+
+Quando lo swap manda fuori una pagina, la traduzione nel TLB non vale più:
+`evict()` chiama `tlbinval()` (su un multiprocessore sarebbe un *TLB
+shootdown*). Lo stesso succede quando `sbrk` riduce lo heap e quando un
+processo termina.
+
+I due possono essere attivi insieme (`vm frames=3 tlb=4`). I conteggi sono
+diversi: lo swap conta i riferimenti del programma, il TLB conta anche gli
+accessi dopo un flush. Per esempio, con `disk=1` il processo aspetta il
+disco, gira la shell, e al ritorno il TLB è stato svuotato: un miss del TLB
+in più sulla stessa pagina, mentre per lo swap è sempre lo stesso
+riferimento.
+
+| Evento | Quando |
+|---|---|
+| `TLB pid= page= hit` / `miss victim=pid:pagina\|-` | ogni ricerca nel modello |
+| `TLBFLUSH pid=` | flush a un context switch (`asid=0`) |
+| `TLBPOLICY size= replace= asid=` | a `vm tlb=` |
+
+## 7. Domande di ripasso
 
 1. Che differenza c'è tra una regione e una pagina presente nella tabella? Come può esserci una senza l'altra?
 2. Perché dopo un page fault risolto il programma ripete la stessa istruzione, mentre dopo una chiamata di sistema riparte dall'istruzione successiva?
@@ -623,6 +782,11 @@ control*) o comprare memoria: qui, `wset 3 10` da solo con 4 frame torna al 90%.
 11. Su `refs loop 5 4` con 4 frame LRU ottiene 0% di hit e random il 45%. Perché la politica "più furba" fa peggio?
 12. Perché OPT non si può usare in un sistema vero? Come fa GlassOS a eseguirla?
 13. Nella demo del thrashing la CPU usata è la stessa con 6 e con 4 frame, ma il tempo quasi triplica. Dove va il tempo, e che cosa potrebbe fare il sistema operativo?
+14. Nell'esempio dell'array l'hit rate è 70%. Quanto sarebbe con elementi di 2048 byte? E con l'array che comincia all'inizio di una pagina?
+15. Perché `tlb sweep` trova la dimensione del TLB? Perché il gradino è più netto con LRU che con random?
+16. Il kernel vero svuota il TLB a ogni context switch (`kvmuse`). Che cosa servirebbe per evitarlo, e che cosa cambierebbe nella demo del §6.5?
+17. Con `asid=1` e 4 voci, due `wset 4 20` fanno 0%. Perché gli ASID non aiutano?
+18. Quando lo swap manda fuori una pagina, perché la sua traduzione deve uscire dal TLB? Che cosa succederebbe altrimenti?
 
 <details>
 <summary><b>Risposte</b></summary>
@@ -674,6 +838,27 @@ control*) o comprare memoria: qui, `wset 3 10` da solo con 4 frame torna al 90%.
     page-out e un page-in (2 tick ciascuno). I due working set (6 pagine) non
     stanno in 4 frame. Il sistema può eseguire meno processi insieme
     (admission control: un `wset` da solo fa il 90%), o avere più memoria.
+14. Con elementi di 2048 byte ce ne sono 2 per pagina: `tlb array 10 2048 1024`
+    tocca 5 pagine, 5 miss su 10, 50%. Con l'array all'inizio di una pagina
+    (`OFF` = 0) i 10 elementi di 1024 byte riempiono le pagine 0 e 1 e metà
+    della 2: sempre 3 miss, 70%. Più gli elementi sono grandi, meno località
+    spaziale c'è.
+15. Finché le pagine stanno nel TLB, dopo il giro di riscaldamento non ci
+    sono miss; appena sono più delle voci, le pagine si fanno concorrenza.
+    Con LRU e un ciclo ogni pagina viene buttata fuori poco prima di
+    servire di nuovo, quindi l'hit rate cade da 100% a 0 in un colpo; random
+    a volte tiene una pagina che serve, e cala gradualmente.
+16. Bisognerebbe mettere un ASID in `satp` (RISC-V ha un campo di 16 bit
+    apposta) e usare `sfence.vma` con quell'ASID solo quando cambia una
+    pagina di quel processo. Nella demo è il caso `asid=1`: l'hit rate passa
+    da 0% a 95%.
+17. I due job insieme toccano 8 pagine, e il TLB ha 4 voci: con gli ASID le
+    voci non vengono più svuotate, ma restano troppo poche. Con LRU e due
+    cicli alternati ogni voce viene sostituita prima di essere riusata.
+18. Perché il frame viene liberato e riusato per un'altra pagina: una voce
+    rimasta nel TLB permetterebbe al processo di leggere e scrivere quel
+    frame, che ora è la pagina di qualcun altro. Per questo `evict()` chiama
+    `tlbinval()`, e il kernel vero fa `sfence.vma`.
 
 </details>
 
@@ -684,18 +869,19 @@ control*) o comprare memoria: qui, `wset 3 10` da solo con 4 frame torna al 90%.
 | `kernel/vmspace.c` | **nuovo**: regioni, page fault, `sbrk`, `vmmap`, `vtop`, la chiave `lazy` |
 | `kernel/swap.c`, `kernel/swap.h` | **nuovi**: tabella dei frame, dispositivo di swap, `swapfault`, page-in e page-out, le chiavi dello swap |
 | `kernel/replace.c` | **nuovo**: le politiche di rimpiazzamento `fifo`, `lru`, `opt`, `clock`, `random` |
+| `kernel/tlb.c` | **nuovo**: il modello del TLB: ricerca, rimpiazzamento, flush, ASID, le chiavi del TLB |
 | `kernel/proc.h` | `struct region`, `rg[NREGION]` e `nfaults` in `struct proc`; la pagina calda, i contatori e i riferimenti futuri per lo swap |
 | `kernel/exec.c` | costruisce le regioni dai segmenti ELF; libera i frame dell'immagine vecchia |
-| `kernel/proc.c` | `kfork` copia le regioni; `freeproc` libera i frame |
-| `kernel/main.c` | chiama `swapinit` |
+| `kernel/proc.c` | `kfork` copia le regioni; `freeproc` libera i frame; `scheduler` chiama `tlbswitch` |
+| `kernel/main.c` | chiama `swapinit` e `tlbinit` |
 | `kernel/trap.c` | i page fault (`scause` 12, 13, 15) vanno a `userfault` |
 | `kernel/vm.c` | `walk` esportata, `uvmunmap`, `userpage` alloca le pagine lazy; fork ed exit sanno delle pagine nello swap |
 | `kernel/syscall.c`, `kernel/sched.c` | tre chiamate nuove; le chiavi della memoria vanno a `vmctl` |
 | `user/umalloc.c` | **nuovo**: `malloc` e `free` |
-| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c` | **nuovi**: i programmi delle demo |
+| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c` | **nuovi**: i programmi delle demo |
 | `user/sh.c` | comandi `vm`, `vmmap`, `vtop`, `vmstat` |
 | `tools/paging.py` | **nuovo**: ricostruisce l'output di `paging-policy.py` dagli eventi `REF`; lo chiama `run.sh` |
-| `demos/address-space.txt`, `paging.txt`, `swap.txt`, `thrashing.txt` | **nuove**: le demo delle lezioni 4, 7 e 9 |
+| `demos/address-space.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **nuove**: le demo delle lezioni 4, 7, 8 e 9 |
 
 ## Appendice B. Chiamate di sistema, chiavi ed eventi nuovi
 
@@ -717,6 +903,10 @@ I numeri da 15 a 19 restano liberi per i laboratori.
 | `SC_VMSTAT` (19) | `vmstat [PID]` | stampa riferimenti, hit e miss (di tutti i processi, o di uno) |
 | `SC_FUTURE` (20) | (lo usa `refs`) | la lista dei riferimenti futuri del chiamante, per OPT |
 | `SC_VMSEED` (21) | `vm seed=N` | seme della politica `random` |
+| `SC_TLB` (22) | `vm tlb=N` | voci del modello del TLB (0 = spento, al massimo 64); lo svuota e azzera i contatori |
+| `SC_TLBREPL` (23) | `vm tlbreplace=P` | rimpiazzamento nel TLB: `TP_LRU` 0, `TP_FIFO` 1, `TP_RANDOM` 2 |
+| `SC_ASID` (24) | `vm asid=0\|1` | voci marcate con l'ASID (1) o flush a ogni context switch (0) |
+| `SC_TLBSTAT` (25) | (lo usa `tlb`) | restituisce i miss del TLB del chiamante; -1 se il modello è spento |
 
 | Evento | Quando |
 |---|---|
@@ -726,3 +916,6 @@ I numeri da 15 a 19 restano liberi per i laboratori.
 | `EVICT pid= page= slot=` | ogni page-out |
 | `VMPOLICY replace= frames= disk=` | a `trace on` e a ogni cambio della configurazione dello swap |
 | `BLOCK pid= why=swap` | il processo aspetta il disco (`disk` > 0) |
+| `TLB pid= page= hit\|miss victim=` | ogni ricerca nel modello del TLB (§6) |
+| `TLBFLUSH pid=` | il TLB del modello viene svuotato a un context switch |
+| `TLBPOLICY size= replace= asid=` | a `vm tlb=` |

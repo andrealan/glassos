@@ -30,7 +30,7 @@ validi.
 | Blocco | Lezioni | OSTEP | Argomento | Cartella | Stato |
 |---|---|---|---|---|---|
 | 1 | 1-3 | cap. 4-9 | processi, limited direct execution, scheduling | [`block1/`](block1/README.it.md) | completo |
-| 2 | 4-9 | cap. 13-23 | memoria: spazi di indirizzamento, paginazione, TLB, swap | [`block2/`](block2/README.it.md) | in corso: lezioni 4, 7 e 9 |
+| 2 | 4-9 | cap. 13-23 | memoria: spazi di indirizzamento, paginazione, TLB, swap | [`block2/`](block2/README.it.md) | in corso: lezioni 4, 7, 8 e 9 |
 | 3 | 10-15 | cap. 10, 26-32 | concorrenza: più CPU, lock, condition variable, semafori | | previsto |
 | 4 | 16-18 | cap. 36-38 | dispositivi, dischi, RAID | | previsto |
 | 5 | 19-22 | cap. 39-42 | file system | | previsto |
@@ -80,7 +80,7 @@ Gli altri capitoli:
 | 16 | Segmentazione | 2 | modalità segmentazione (codice, heap, stack) | previsto | `segmentation.py` |
 | 17 | Gestione dello spazio libero | 2 | `malloc` con first, best e worst fit, coalescing | previsto | `malloc.py` |
 | 18 | Paginazione | 2 | `vtop`: la traduzione livello per livello | fatto | `paging-linear-translate.py` |
-| 19 | TLB | 2 | TLB gestito dal software, con contatori dei miss | previsto | `tlb.c` |
+| 19 | TLB | 2 | un modello di TLB con contatori di hit e miss: dimensione, LRU / FIFO / random, flush o ASID | fatto | `tlb.c` |
 | 20 | Tabelle più piccole | 2 | dimensione della tabella delle pagine in `vmmap`: multilivello e lineare | fatto | `paging-multilevel-translate.py` |
 | 21-22 | Swapping | 2 | allocazione lazy, paginazione su richiesta, swap, FIFO / LRU / OPT / clock / random, thrashing | fatto | `mem.c`, `paging-policy.py` |
 | 10 | Scheduling multiprocessore | 3 | più CPU, code per CPU | previsto | `multi.py` |

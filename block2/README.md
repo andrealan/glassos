@@ -17,12 +17,12 @@ Installation is described in the [main README](../README.md#requirements).
 | 5 | Base & bounds, segmentation | ch. 15-16 | planned |
 | 6 | Free-space management | ch. 17 | planned |
 | 7 | Paging, multi-level tables | ch. 18, 20 | done |
-| 8 | TLB | ch. 19 | planned |
+| 8 | TLB | ch. 19 | done |
 | 9 | Swapping: mechanisms and policies | ch. 21-22 | done |
 
 - [Usage](#usage)
 - [What is new](#what-is-new)
-- [Internals handout](docs/internals-block2.md): regions, `sbrk` and `malloc`, page faults, `vtop` and page table sizes, swap and replacement policies; with review questions and answers
+- [Internals handout](docs/internals-block2.md): regions, `sbrk` and `malloc`, page faults, `vtop` and page table sizes, the TLB, swap and replacement policies; with review questions and answers
 
 ## Usage
 
@@ -37,6 +37,7 @@ make demo D=demos/address-space.txt
 |---|---|---|
 | `address-space.txt` | 4 | the regions of a process, `mem & mem` (same address, different integers), invalid accesses explained, stack overflow, eager and lazy heap |
 | `paging.txt` | 7 | `vtop` on code, stack, an unmapped address and the kernel; page table size as the heap grows, compared with a linear table |
+| `tlb.txt` | 8 | the array of §19.2 (70% hits), the TLB size found as in the ch. 19 homework, context switches with flush or ASIDs |
 | `swap.txt` | 9 | FIFO, LRU, OPT, clock and random on the example of ch. 22 and on a loop, with the output of `paging-policy.py` rebuilt by `tools/paging.py` |
 | `thrashing.txt` | 9 | two jobs whose working sets fit in 6 frames and not in 4: 90% against 0% hits, the time almost triples |
 
@@ -53,7 +54,9 @@ All the [block 1 demos](../block1/README.md#demos) work here too, with the same 
 | `vm frames=N` | give the heap pages N physical frames, the rest goes to swap (0 = swap off, default) |
 | `vm replace=fifo\|lru\|opt\|clock\|random` | replacement policy |
 | `vm disk=T` | each page-in or page-out costs T ticks; `vm seed=N` seeds `random` |
-| `vmstat [PID]` | references, hits, misses and hit rate (all processes, or one) |
+| `vm tlb=N` | turn on a model of a TLB with N entries for the heap pages (0 = off, default) |
+| `vm tlbreplace=lru\|fifo\|random asid=0\|1` | TLB replacement; ASIDs (1) or a flush at every context switch (0) |
+| `vmstat [PID]` | swap and TLB references, hits, misses and hit rate (all processes, or one) |
 
 The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `ps`, ...) are unchanged.
 
@@ -66,6 +69,7 @@ The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `p
 | `fault null\|code\|kernel\|heap` | an invalid access on purpose (`null.c` from chapter 14 and more) |
 | `stack` | recursion until the stack runs into the guard page |
 | `refs 0,1,2,...` / `refs loop N R` | touches heap pages in the given order (the `-a` of `paging-policy.py`) |
+| `tlb N [R]` / `tlb sweep MAX [R]` / `tlb array N SIZE OFF` | TLB hit rate: N pages, a sweep over 1, 2, 4, ... pages, or the array of §19.2 |
 | `wset N R` | a job with a working set of N pages, R rounds, 1 tick of CPU per page |
 
 ## What is new
@@ -80,7 +84,9 @@ The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `p
 - **Swap** (`kernel/swap.c`, `kernel/replace.c`): a frame limit, a swap
   device, page-in and page-out, five replacement policies as plugins, a disk
   latency that blocks the process.
-- **Trace events** `SBRK`, `FAULT`, `REF`, `EVICT`, `VMPOLICY`;
+- **TLB model** (`kernel/tlb.c`): N entries, LRU / FIFO / random, flush or
+  ASIDs at a context switch, invalidation when swap sends a page out.
+- **Trace events** `SBRK`, `FAULT`, `REF`, `EVICT`, `VMPOLICY`, `TLB`, `TLBFLUSH`;
   `tools/paging.py` turns `REF` into the output of `paging-policy.py`.
 
 The full list of changed files is in the

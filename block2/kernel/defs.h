@@ -94,6 +94,19 @@ pte_t swapdup(pte_t pte);
 void swapstats(struct proc *p);
 long swapctl(int key, long a, long b);
 void swaptracepolicy(void);
+void swapcool(struct proc *p);
+int vmtracked(void);
+
+// tlb.c
+extern int tlb_size;
+void tlbinit(void);
+void tlbref(struct proc *p, uint64 va);
+void tlbswitch(struct proc *p);
+void tlbinval(struct proc *p, uint64 va);
+void tlbforget(struct proc *p);
+void tlbstats(struct proc *p);
+void tlbshow(void);
+long tlbctl(int key, long a, long b);
 
 // exec.c
 int kexec(struct proc *p, const char *path, char **argv);

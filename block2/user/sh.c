@@ -48,7 +48,9 @@ static void help(void)
          "  vm [lazy=0|1]    memory settings: lazy=1 allocates heap pages at the first access\n"
          "  vm frames=N replace=fifo|lru|opt|clock|random disk=T seed=N\n"
          "                   swap: N frames for heap pages (0 = off), policy, ticks per disk access\n"
-         "  vmstat [PID]     swap statistics: references, hits, misses, page-ins, page-outs\n"
+         "  vm tlb=N tlbreplace=lru|fifo|random asid=0|1\n"
+         "                   TLB model: N entries for heap pages (0 = off), policy, ASIDs\n"
+         "  vmstat [PID]     swap and TLB statistics: references, hits, misses, page-ins, page-outs\n"
          "  vmmap [PID]      regions and pages of a process (default: the shell)\n"
          "  vtop PID ADDR    translate a virtual address, level by level (ADDR in hex: 0x...)\n"
          "  echo TEXT        print TEXT\n"
@@ -65,6 +67,9 @@ static void help(void)
          "  refs 0,1,2,0,... touch heap pages in this order (as paging-policy.py -a)\n"
          "  refs loop N R    touch pages 0..N-1, R times (the looping workload)\n"
          "  wset N R         a job with a working set of N pages: R rounds, 1 tick per page\n"
+         "  tlb N [R]        touch one int in each of N pages, R rounds: TLB hit rate\n"
+         "  tlb sweep MAX [R]  the same for 1, 2, 4, ... MAX pages (the ch. 19 homework)\n"
+         "  tlb array N SIZE OFF  an array of N elements of SIZE bytes, from OFF bytes into a page\n"
          "  A & B & C        start A, B and C together (they arrive in the same tick)\n"
          "  t=N prog ...     give prog N lottery tickets\n");
 }
@@ -108,6 +113,7 @@ static void cmd_sched(int argc, char **argv)
 }
 
 static const char *replnames[RP_COUNT] = { "fifo", "lru", "opt", "clock", "random" };
+static const char *tlbnames[TP_COUNT] = { "lru", "fifo", "random" };
 
 static void cmd_vm(int argc, char **argv)
 {
@@ -125,6 +131,14 @@ static void cmd_vm(int argc, char **argv)
         r = sysctl(SC_DISK, atoi(v), 0);
       } else if (strcmp(argv[i], "seed") == 0) {
         r = sysctl(SC_VMSEED, atoi(v), 0);
+      } else if (strcmp(argv[i], "tlb") == 0) {
+        r = sysctl(SC_TLB, atoi(v), 0);
+      } else if (strcmp(argv[i], "asid") == 0) {
+        r = sysctl(SC_ASID, atoi(v), 0);
+      } else if (strcmp(argv[i], "tlbreplace") == 0) {
+        for (int k = 0; k < TP_COUNT; k++)
+          if (strcmp(v, tlbnames[k]) == 0)
+            r = sysctl(SC_TLBREPL, k, 0);
       } else if (strcmp(argv[i], "replace") == 0) {
         for (int k = 0; k < RP_COUNT; k++)
           if (strcmp(v, replnames[k]) == 0)
@@ -133,7 +147,8 @@ static void cmd_vm(int argc, char **argv)
       *eq = '=';
     }
     if (r < 0)
-      printf("vm: invalid parameter '%s' (lazy=0|1 frames=N replace=fifo|lru|opt|clock|random disk=T seed=N)\n", argv[i]);
+      printf("vm: invalid parameter '%s' (lazy=0|1 frames=N replace=fifo|lru|opt|clock|random disk=T seed=N\n"
+             "    tlb=N tlbreplace=lru|fifo|random asid=0|1)\n", argv[i]);
   }
   sysctl(SC_VMSHOW, 0, 0);
 }

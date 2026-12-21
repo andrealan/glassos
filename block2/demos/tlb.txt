@@ -1,0 +1,32 @@
+# Lecture 8 - The TLB (OSTEP ch. 19)
+# The real TLB of the CPU cannot be seen from software: GlassOS models one,
+# for the heap pages. "vm tlb=8" gives the model 8 entries, replaced LRU.
+vm tlb=8
+# The example of ch. 19.2, scaled from 16-byte to 4 KB pages: an array of
+# 10 elements over 3 pages. Spatial locality: 3 misses, 7 hits (70%).
+tlb array 10 1024 1024
+# The homework of ch. 19: one int per page, 10 rounds, more and more pages.
+# Up to 8 pages everything fits; with more, LRU on a loop always misses.
+tlb sweep 64 10
+vm tlbreplace=random
+tlb sweep 64 10
+vm tlbreplace=lru
+# Context switches (ch. 19.5). Two jobs of 4 pages each, 1 tick per page.
+# Without ASIDs the TLB is flushed at every switch: with q=1, every access misses.
+trace on
+sched rr q=1
+wset 4 20 & wset 4 20
+# Fewer switches, fewer flushes.
+sched rr q=10
+wset 4 20 & wset 4 20
+# With ASIDs the entries of both stay: 8 pages in 8 entries.
+sched rr q=1
+vm asid=1
+wset 4 20 & wset 4 20
+# ASIDs do not create room: 8 pages in 4 entries.
+vm tlb=4
+wset 4 20 & wset 4 20
+trace off
+vmstat
+vm tlb=0 asid=0
+sched fifo

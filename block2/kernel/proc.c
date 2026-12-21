@@ -158,6 +158,7 @@ void scheduler(void)
     }
     cpu0.proc = p;
     trace("RUN pid=%d level=%d", p->pid, p->level);
+    tlbswitch(p);   // the TLB model: a flush, unless it uses ASIDs
     kvmuse(p->pagetable);
     swtch(&cpu0.ctx, &p->ctx);
     kvmuse(kernel_pt);

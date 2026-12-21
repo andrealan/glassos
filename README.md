@@ -25,7 +25,7 @@ more, so its handout, its addresses and its numbers stay valid.
 | Block | Lectures | OSTEP | Topic | Folder | Status |
 |---|---|---|---|---|---|
 | 1 | 1-3 | ch. 4-9 | processes, limited direct execution, scheduling | [`block1/`](block1/README.md) | complete |
-| 2 | 4-9 | ch. 13-23 | memory: address spaces, paging, TLB, swapping | [`block2/`](block2/README.md) | in progress: lectures 4, 7 and 9 |
+| 2 | 4-9 | ch. 13-23 | memory: address spaces, paging, TLB, swapping | [`block2/`](block2/README.md) | in progress: lectures 4, 7, 8 and 9 |
 | 3 | 10-15 | ch. 10, 26-32 | concurrency: more CPUs, locks, condition variables, semaphores | | planned |
 | 4 | 16-18 | ch. 36-38 | devices, disks, RAID | | planned |
 | 5 | 19-22 | ch. 39-42 | file systems | | planned |
@@ -74,7 +74,7 @@ The other chapters:
 | 16 | Segmentation | 2 | segmentation mode (code, heap, stack) | planned | `segmentation.py` |
 | 17 | Free-space management | 2 | `malloc` with first, best and worst fit, coalescing | planned | `malloc.py` |
 | 18 | Paging | 2 | `vtop`: translation level by level | done | `paging-linear-translate.py` |
-| 19 | TLB | 2 | software-managed TLB with miss counters | planned | `tlb.c` |
+| 19 | TLB | 2 | a TLB model with hit and miss counters: size, LRU / FIFO / random, flush or ASIDs | done | `tlb.c` |
 | 20 | Smaller tables | 2 | page table size in `vmmap`: multi-level vs linear | done | `paging-multilevel-translate.py` |
 | 21-22 | Swapping | 2 | lazy allocation, demand paging, swap, FIFO / LRU / OPT / clock / random, thrashing | done | `mem.c`, `paging-policy.py` |
 | 10 | Multiprocessor scheduling | 3 | more CPUs, per-CPU queues | planned | `multi.py` |

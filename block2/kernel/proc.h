@@ -48,6 +48,8 @@ struct proc {
   // Swap (kernel/swap.c): the page in use, references, the OPT "oracle"
   uint64 hot;               // the only managed heap page valid right now
   uint64 refs, hits, misses;
+  uint64 lastva;            // the heap page referenced last (swap counts each change once)
+  uint64 tlbhits, tlbmisses; // TLB model: kernel/tlb.c
   int future[NFUTURE], nfuture;
   uint64 kstack_top;
   struct trapframe tf;

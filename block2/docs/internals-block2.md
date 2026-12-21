@@ -11,9 +11,10 @@ the scheduler and the demos work as before, and the
 for those parts. This handout describes only what is new.
 
 **Status:** lectures 4 (address space and memory API), 7 (paging and
-multi-level tables) and 9 (swapping and replacement policies) are ready.
-Base & bounds and segmentation (lecture 5), free-space management (6) and
-the TLB (8) will follow.
+multi-level tables), 8 (the TLB) and 9 (swapping and replacement policies)
+are ready. Base & bounds and segmentation (lecture 5) and free-space
+management (6) will follow. The TLB comes after swap in this handout
+because its model uses a mechanism of swap (§5.3).
 
 ## Contents
 
@@ -23,7 +24,8 @@ the TLB (8) will follow.
 3. [Page faults](#3-page-faults-ch-14-and-21) (ch. 14 and 21)
 4. [Paging from the inside: `vtop`](#4-paging-from-the-inside-vtop-ch-18-and-20) (ch. 18 and 20)
 5. [Swapping: mechanisms and policies](#5-swapping-mechanisms-and-policies-ch-21-and-22) (ch. 21 and 22)
-6. [Review questions](#6-review-questions)
+6. [The TLB](#6-the-tlb-ch-19) (ch. 19)
+7. [Review questions](#7-review-questions)
 
 Appendices: [A. New and changed files](#appendix-a-new-and-changed-files) ·
 [B. New system calls, keys and events](#appendix-b-new-system-calls-keys-and-events)
@@ -45,12 +47,14 @@ process, and shows it:
 | "load page fault": no explanation | the kernel says why: no region, wrong permission, stack exhausted |
 | the page table can only be seen with gdb | `vmmap` shows regions and pages, `vtop` shows the translation level by level |
 | a process can use all the free memory | with `vm frames=N` the heap gets N frames: the other pages go to **swap**, and a replacement policy chooses which |
+| the TLB is invisible | with `vm tlb=N` a **model of the TLB** counts hits and misses of the heap pages |
 
-Block 2's boot output has two more lines:
+Block 2's boot output has three more lines:
 
 ```
 [boot] vm       ch. 13-16 regions: code rodata data heap guard stack; heap allocated by sbrk
 [boot] swap     ch. 21-22 swap device: 1024 slots of 4 KB (4 MB) in RAM; policies: fifo lru opt clock random
+[boot] tlb      ch. 19    software TLB model, off: up to 64 entries, lru fifo random, asid
 ```
 
 ## 1. The address space: regions (ch. 13)
@@ -132,7 +136,7 @@ a linear table for the same 1 GB would take 262144 entries x 8 bytes = 2048 KB
 - `END` is exact to the byte: the shell's code ends at `0x400023e2`, in the
   middle of its second page.
 - The first line says how the heap is allocated: `eager` (by `sbrk`), `lazy`
-  (§3.3) or `managed by swap` (§5).
+  (§3.3), `managed by swap` (§5) or `tracked by the TLB model` (§6).
 - The last two lines are about the page table (§4.3).
 
 `vmmap PID` looks at another process; `vmmap` alone shows the shell.
@@ -595,7 +599,159 @@ in memory. The remedies in the book are to run fewer processes
 (*admission control*) or to buy memory: here, `wset 3 10` alone with 4
 frames goes back to 90%.
 
-## 6. Review questions
+## 6. The TLB (ch. 19)
+
+> **In short.** OSTEP ch. 19 (paging: faster translations, the TLB).
+> Files: `kernel/tlb.c`, `kernel/swap.c` (`swapfault`), `kernel/proc.c` (`scheduler`), `kernel/vm.c` (`kvmuse`).
+> Commands: `vm tlb=N tlbreplace=P asid=0|1`, `vmstat`. Programs: `tlb`, `wset`.
+
+### 6.1 The idea
+
+`vtop` (§4.2) shows the price of paging: each address costs three memory
+accesses to the page table before the access itself. The **TLB** is a small
+cache of translations inside the CPU: on a hit the translation is immediate,
+on a miss the page table is walked and the translation goes into the TLB,
+replacing another one.
+
+On RISC-V the TLB is **managed by the hardware** (OSTEP §19.3): on a miss the
+CPU itself walks the Sv39 table, as x86 does. The kernel has only one duty: when
+it changes a PTE or the page table, it must tell the CPU that the old
+translations are no longer good, with the `sfence.vma` instruction. GlassOS
+does it after every change to a PTE (page faults, `sbrk`, swap) and in
+`kvmuse`, at every context switch: GlassOS does not use the ASID field of
+`satp`, so a switch flushes the whole TLB.
+
+### 6.2 Why a model, and how it sees the accesses
+
+The TLB that QEMU emulates cannot be observed: no instruction says whether
+a translation hit or missed, and QEMU's timings have nothing to do with a
+real CPU (the chapter's homework measures times on a real machine). So
+GlassOS has a **software model** of a TLB, in `kernel/tlb.c`, for the
+heap pages (like a data TLB: code and stack are not counted).
+
+The model sees the accesses with the trick of swap (§5.3): of each process's
+heap pages only the "hot" one is valid, so every change of page faults and
+`swapfault()` calls `tlbref()`. Accesses in a row to the same page are always
+hits, because the entry has just been used: counting the changes of page is
+enough.
+
+To stay exact the model keeps one rule: **a valid hot page is always in the
+TLB**. When an entry leaves the TLB (replacement, flush, page-out), its page
+stops being valid in the page table, so the next access to it faults and the
+model counts a miss.
+
+```
+glass$ vm tlb=8
+memory: lazy=0 (heap pages allocated at the first access)
+swap: frames=0 (no limit: swap off) replace=fifo disk=0
+tlb: 8 entries, replace=lru, asid=0 (flush on every context switch)
+```
+
+- `tlb=N`: entries of the model (at most 64; 0 = off, the default).
+- `tlbreplace=lru|fifo|random`: who leaves when the TLB is full (§19.7).
+- `asid=0|1`: whether the entries carry the process's ASID (§6.5).
+
+At boot:
+
+```
+[boot] tlb      ch. 19    software TLB model, off: up to 64 entries, lru fifo random, asid
+```
+
+### 6.3 Spatial locality: the array of §19.2
+
+The book's example walks an array of 10 integers on 16-byte pages. `tlb
+array N SIZE OFF` does the same with 4 KB pages: scaling everything by 256,
+the elements become 1024 bytes and the array starts 1024 bytes into a page.
+
+```
+glass$ tlb array 10 1024 1024
+array of 10 elements of 1024 bytes, from byte 1024 of page 0
+  a[0]  page 0  miss
+  a[1]  page 0  hit
+  a[2]  page 0  hit
+  a[3]  page 1  miss
+  ...
+  a[7]  page 2  miss
+  a[8]  page 2  hit
+  a[9]  page 2  hit
+ pages  accesses  misses  hit rate  memory accesses per access
+     3        10       3   70.00%     1.90
+```
+
+Miss, hit, hit, miss, hit, hit, hit, miss, hit, hit: 70%, as in the book.
+The last column is the cost: each access is one memory access, plus three
+for each miss (the walk). Without the TLB it would be 4.
+
+### 6.4 The size of the TLB: the homework of ch. 19
+
+The homework measures, on a real machine, the time per access as the
+number of pages touched grows: when the pages exceed the TLB entries the time
+jumps. `tlb sweep MAX R` does the same, counting misses instead of
+nanoseconds: one int per page, R rounds after a warm-up round, for 1, 2,
+4, ... MAX pages.
+
+With `vm tlb=8` (measured):
+
+| Pages | LRU hit rate | Random hit rate |
+|---|---|---|
+| 1, 2, 4, 8 | 100% | 100% |
+| 16 | 0% | 18% |
+| 32 | 0% | 2% |
+| 64 | 0% | 0% |
+
+- The step is at the size of the TLB: that is how the homework finds it.
+- With LRU, as soon as the pages exceed the entries the hit rate drops to
+  0: it is the **looping** workload of §5.6, where LRU always throws out the
+  page that is needed next. Random degrades more gently. OSTEP §19.7
+  mentions exactly this case.
+
+### 6.5 Context switches and ASIDs
+
+The TLB holds translations of one address space: page 0 of the heap of
+process 3 and page 0 of process 4 have the same VPN and different frames. OSTEP
+§19.5 gives two solutions: flush the TLB at every switch, or tag each entry
+with an **ASID** (address space identifier). With `asid=0` the model flushes
+at every switch (event `TLBFLUSH`); with `asid=1` an entry is good only for
+the process with its ASID (in GlassOS, the pid).
+
+`demos/tlb.txt` runs two `wset 4 20` (4 pages each, one page per tick) under
+round robin:
+
+| Configuration | Hit rate of each job |
+|---|---|
+| `tlb=8 asid=0`, `q=1` | 0%: each tick a switch, each switch a flush |
+| `tlb=8 asid=0`, `q=10` | 60%: one flush every 10 ticks, then 4 misses to refill |
+| `tlb=8 asid=1`, `q=1` | 95%: the 8 pages of both fit, only the first 4 misses |
+| `tlb=4 asid=1`, `q=1` | 0%: ASIDs do not make room, 8 pages in 4 entries |
+
+`vmstat` sums up:
+
+```
+glass$ vmstat
+TLB 160 lookups, 152 hits, 8 misses, hit rate 95.00%
+context switches 164, TLB flushes 0
+```
+
+### 6.6 Swap and TLB together
+
+When swap sends a page out, the translation in the TLB is no longer good:
+`evict()` calls `tlbinval()` (on a multiprocessor this would be a *TLB
+shootdown*). The same happens when `sbrk` shrinks the heap and when a
+process ends.
+
+The two can be on together (`vm frames=3 tlb=4`). The counts are different:
+swap counts the references of the program, the TLB also counts the
+accesses after a flush. For example, with `disk=1` the process waits for the
+disk, the shell runs, and on its return the TLB has been flushed: one more
+TLB miss on the same page, while for swap it is still the same reference.
+
+| Event | When |
+|---|---|
+| `TLB pid= page= hit` / `miss victim=pid:page\|-` | every lookup of the model |
+| `TLBFLUSH pid=` | flush at a context switch (`asid=0`) |
+| `TLBPOLICY size= replace= asid=` | at `vm tlb=` |
+
+## 7. Review questions
 
 1. What is the difference between a region and a page present in the page table? How can there be one without the other?
 2. Why, after a resolved page fault, does the program repeat the same instruction, while after a system call it continues from the next one?
@@ -610,6 +766,11 @@ frames goes back to 90%.
 11. On `refs loop 5 4` with 4 frames LRU gets 0% hits and random 45%. Why does the "smarter" policy do worse?
 12. Why can OPT not be used in a real system? How does GlassOS manage to run it?
 13. In the thrashing demo the CPU used is the same with 6 and with 4 frames, but the time almost triples. Where does the time go, and what could the operating system do about it?
+14. In the array example the hit rate is 70%. What would it be with elements of 2048 bytes? And with the array starting at the beginning of a page?
+15. Why does `tlb sweep` find the size of the TLB? Why does the step look sharper with LRU than with random?
+16. The real kernel flushes the TLB at every context switch (`kvmuse`). What would it take to avoid it, and what would change in the demo of §6.5?
+17. With `asid=1` and 4 entries, two `wset 4 20` get 0%. Why don't the ASIDs help?
+18. When swap sends a page out, why must its translation leave the TLB? What would happen otherwise?
 
 <details>
 <summary><b>Answers</b></summary>
@@ -659,6 +820,28 @@ frames goes back to 90%.
     page-out and a page-in (2 ticks each). The two working sets (6 pages) do
     not fit in 4 frames. The system can run fewer processes at once
     (admission control: one `wset` alone gets 90%), or have more memory.
+14. With 2048-byte elements there are 2 per page: `tlb array 10 2048 1024`
+    touches 5 pages, 5 misses out of 10, 50%. With the array at the start of
+    a page (`OFF` = 0) the 10 elements of 1024 bytes fill pages 0 and 1 and
+    half of 2: still 3 misses, 70%. The bigger the elements, the less
+    spatial locality.
+15. As long as the pages fit in the TLB, after the warm-up round there are
+    no misses; as soon as they are more than the entries, the pages
+    compete. With LRU and a loop each page is thrown out just before it is
+    needed again, so the hit rate falls from 100% to 0 in one step; random
+    sometimes keeps a page that is needed, and falls gradually.
+16. It would have to put an ASID in `satp` (RISC-V has a 16-bit field
+    for it) and use `sfence.vma` with that ASID only when a page of that
+    process changes. In the demo it is the case `asid=1`: the hit rate goes
+    from 0% to 95%.
+17. The two jobs together touch 8 pages, and the TLB has 4 entries: with
+    ASIDs the entries are no longer flushed, but they are still not enough.
+    With LRU and two loops in turn each entry is replaced before it is used
+    again.
+18. Because the frame is freed and reused for another page: an entry
+    still in the TLB would let the process read and write that frame, now
+    someone else's page. That is why `evict()` calls `tlbinval()`, and the
+    real kernel does `sfence.vma`.
 
 </details>
 
@@ -669,18 +852,19 @@ frames goes back to 90%.
 | `kernel/vmspace.c` | **new**: regions, page faults, `sbrk`, `vmmap`, `vtop`, the `lazy` key |
 | `kernel/swap.c`, `kernel/swap.h` | **new**: frame table, swap device, `swapfault`, page-in and page-out, the swap keys |
 | `kernel/replace.c` | **new**: the replacement policies `fifo`, `lru`, `opt`, `clock`, `random` |
+| `kernel/tlb.c` | **new**: the TLB model: lookup, replacement, flush, ASIDs, the TLB keys |
 | `kernel/proc.h` | `struct region`, `rg[NREGION]` and `nfaults` in `struct proc`; the hot page, the counters and the future references for swap |
 | `kernel/exec.c` | builds the regions from the ELF segments; frees the frames of the old image |
-| `kernel/proc.c` | `kfork` copies the regions; `freeproc` frees the frames |
-| `kernel/main.c` | calls `swapinit` |
+| `kernel/proc.c` | `kfork` copies the regions; `freeproc` frees the frames; `scheduler` calls `tlbswitch` |
+| `kernel/main.c` | calls `swapinit` and `tlbinit` |
 | `kernel/trap.c` | page faults (`scause` 12, 13, 15) go to `userfault` |
 | `kernel/vm.c` | `walk` exported, `uvmunmap`, `userpage` allocates lazy pages; fork and exit know about pages in swap |
 | `kernel/syscall.c`, `kernel/sched.c` | three new calls; the memory keys go to `vmctl` |
 | `user/umalloc.c` | **new**: `malloc` and `free` |
-| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c` | **new**: the demo programs |
+| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c`, `tlb.c` | **new**: the demo programs |
 | `user/sh.c` | `vm`, `vmmap`, `vtop`, `vmstat` commands |
 | `tools/paging.py` | **new**: rebuilds the output of `paging-policy.py` from the `REF` events; `run.sh` calls it |
-| `demos/address-space.txt`, `paging.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 7 and 9 |
+| `demos/address-space.txt`, `paging.txt`, `tlb.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 7, 8 and 9 |
 
 ## Appendix B. New system calls, keys and events
 
@@ -702,6 +886,10 @@ Numbers 15 to 19 stay free for the labs.
 | `SC_VMSTAT` (19) | `vmstat [PID]` | prints references, hits and misses (all processes, or one) |
 | `SC_FUTURE` (20) | (used by `refs`) | the list of the caller's future references, for OPT |
 | `SC_VMSEED` (21) | `vm seed=N` | seed of the `random` policy |
+| `SC_TLB` (22) | `vm tlb=N` | entries of the TLB model (0 = off, at most 64); empties it and resets the counters |
+| `SC_TLBREPL` (23) | `vm tlbreplace=P` | TLB replacement: `TP_LRU` 0, `TP_FIFO` 1, `TP_RANDOM` 2 |
+| `SC_ASID` (24) | `vm asid=0\|1` | entries tagged with the ASID (1) or flush at every context switch (0) |
+| `SC_TLBSTAT` (25) | (used by `tlb`) | returns the caller's TLB misses; -1 if the model is off |
 
 | Event | When |
 |---|---|
@@ -711,3 +899,6 @@ Numbers 15 to 19 stay free for the labs.
 | `EVICT pid= page= slot=` | every page-out |
 | `VMPOLICY replace= frames= disk=` | at `trace on` and at every change of the swap configuration |
 | `BLOCK pid= why=swap` | the process waits for the disk (`disk` > 0) |
+| `TLB pid= page= hit\|miss victim=` | every lookup of the TLB model (§6) |
+| `TLBFLUSH pid=` | the model's TLB is flushed at a context switch |
+| `TLBPOLICY size= replace= asid=` | at `vm tlb=` |

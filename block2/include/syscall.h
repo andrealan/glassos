@@ -46,6 +46,10 @@
 #define SC_VMSTAT  19   // print the swap statistics (a = pid, 0 = whole system)
 #define SC_FUTURE  20   // a = int array, b = length: the caller's future page references (OPT)
 #define SC_VMSEED  21   // a = seed of the random replacement policy
+#define SC_TLB     22   // a = entries of the TLB model (0 = off, at most 64)
+#define SC_TLBREPL 23   // a = TLB replacement policy (TP_*)
+#define SC_ASID    24   // a = 1: TLB entries tagged with the ASID, no flush on a context switch
+#define SC_TLBSTAT 25   // returns the caller's TLB misses
 
 // Page replacement policies (OSTEP ch. 22)
 #define RP_FIFO    0
@@ -54,6 +58,12 @@
 #define RP_CLOCK   3
 #define RP_RANDOM  4
 #define RP_COUNT   5
+
+// TLB replacement policies (SC_TLBREPL).
+#define TP_LRU     0
+#define TP_FIFO    1
+#define TP_RANDOM  2
+#define TP_COUNT   3
 
 // Scheduling policies (OSTEP ch. 7, 8, 9)
 #define SP_FIFO     0
