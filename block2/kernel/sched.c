@@ -139,6 +139,7 @@ long sched_ctl(int key, long a, long b)
   case SC_TRACE:
     trace_enabled = a != 0;
     trace_policy();
+    swaptracepolicy();
     return 0;
   case SC_GATE:
     if (a)

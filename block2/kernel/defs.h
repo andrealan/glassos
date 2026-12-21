@@ -83,6 +83,18 @@ long vmctl(int key, long a, long b);
 int vmmap(int pid);
 int vtop(int pid, uint64 va);
 
+// swap.c
+extern int mem_frames;
+void swapinit(void);
+int swapfault(struct proc *p, uint64 va);
+void swapforget(struct proc *p);
+void swaprelease(struct proc *p, uint64 from, uint64 to);
+void swapfreeslot(uint64 slot);
+pte_t swapdup(pte_t pte);
+void swapstats(struct proc *p);
+long swapctl(int key, long a, long b);
+void swaptracepolicy(void);
+
 // exec.c
 int kexec(struct proc *p, const char *path, char **argv);
 

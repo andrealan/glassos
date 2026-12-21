@@ -127,6 +127,9 @@ int kexec(struct proc *p, const char *path, char **argv)
   p->pagetable = pt;
   memmove(p->rg, rg, sizeof(rg));
   p->nfaults = 0;
+  swapforget(p);      // the old heap's frames are free again
+  p->refs = p->hits = p->misses = 0;
+  p->nfuture = 0;
   uint64 ksp = p->tf.kernel_sp;
   memset(&p->tf, 0, sizeof(p->tf));
   p->tf.kernel_sp = ksp;

@@ -40,6 +40,20 @@
 // Block 2: memory
 #define SC_LAZY    14   // a = 1: heap pages are allocated at the first access (page fault)
 #define SC_VMSHOW  15   // print the memory configuration
+#define SC_FRAMES  16   // a = physical frames for heap pages (0 = no limit, swap off)
+#define SC_REPLACE 17   // a = replacement policy (RP_*)
+#define SC_DISK    18   // a = ticks for each page-in or page-out
+#define SC_VMSTAT  19   // print the swap statistics (a = pid, 0 = whole system)
+#define SC_FUTURE  20   // a = int array, b = length: the caller's future page references (OPT)
+#define SC_VMSEED  21   // a = seed of the random replacement policy
+
+// Page replacement policies (OSTEP ch. 22)
+#define RP_FIFO    0
+#define RP_LRU     1
+#define RP_OPT     2
+#define RP_CLOCK   3
+#define RP_RANDOM  4
+#define RP_COUNT   5
 
 // Scheduling policies (OSTEP ch. 7, 8, 9)
 #define SP_FIFO     0

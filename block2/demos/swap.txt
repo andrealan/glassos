@@ -1,0 +1,28 @@
+# Lecture 9 - Swapping: mechanisms and policies (OSTEP ch. 21 and 22)
+# The heap of a process gets at most 3 physical frames; the rest goes to
+# the swap device. "refs" touches heap pages in the given order: each
+# experiment prints, page by page, hit or miss, the victim and the frames,
+# as paging-policy.py does (the OSTEP example of ch. 22).
+vm frames=3 replace=fifo
+trace on
+refs 0,1,2,0,1,3,0,3,1,2,1
+vm replace=lru
+refs 0,1,2,0,1,3,0,3,1,2,1
+vm replace=opt
+refs 0,1,2,0,1,3,0,3,1,2,1
+vm replace=clock
+refs 0,1,2,0,1,3,0,3,1,2,1
+vm replace=random seed=1
+refs 0,1,2,0,1,3,0,3,1,2,1
+# The looping workload: 5 pages in turn, 4 frames. LRU and FIFO always
+# throw out the page that is needed next (0% hits); OPT does not.
+vm frames=4 replace=lru
+refs loop 5 4
+vm replace=fifo
+refs loop 5 4
+vm replace=opt
+refs loop 5 4
+vm replace=random
+refs loop 5 4
+trace off
+vm frames=0 replace=fifo

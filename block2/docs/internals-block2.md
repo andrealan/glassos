@@ -10,9 +10,10 @@ the scheduler and the demos work as before, and the
 [block 1 handout](../../block1/docs/internals-block1.md) remains the reference
 for those parts. This handout describes only what is new.
 
-**Status:** lectures 4 (address space and memory API) and 7 (paging and
-multi-level tables) are ready. Base & bounds and segmentation (lecture 5),
-free-space management (6), the TLB (8) and swapping (9) will follow.
+**Status:** lectures 4 (address space and memory API), 7 (paging and
+multi-level tables) and 9 (swapping and replacement policies) are ready.
+Base & bounds and segmentation (lecture 5), free-space management (6) and
+the TLB (8) will follow.
 
 ## Contents
 
@@ -21,7 +22,8 @@ free-space management (6), the TLB (8) and swapping (9) will follow.
 2. [The memory API: `sbrk` and `malloc`](#2-the-memory-api-sbrk-and-malloc-ch-14) (ch. 14)
 3. [Page faults](#3-page-faults-ch-14-and-21) (ch. 14 and 21)
 4. [Paging from the inside: `vtop`](#4-paging-from-the-inside-vtop-ch-18-and-20) (ch. 18 and 20)
-5. [Review questions](#5-review-questions)
+5. [Swapping: mechanisms and policies](#5-swapping-mechanisms-and-policies-ch-21-and-22) (ch. 21 and 22)
+6. [Review questions](#6-review-questions)
 
 Appendices: [A. New and changed files](#appendix-a-new-and-changed-files) ·
 [B. New system calls, keys and events](#appendix-b-new-system-calls-keys-and-events)
@@ -42,11 +44,13 @@ process, and shows it:
 | a page fault always kills the process | a page fault can be normal: the kernel allocates the page and the program goes on (**lazy allocation**) |
 | "load page fault": no explanation | the kernel says why: no region, wrong permission, stack exhausted |
 | the page table can only be seen with gdb | `vmmap` shows regions and pages, `vtop` shows the translation level by level |
+| a process can use all the free memory | with `vm frames=N` the heap gets N frames: the other pages go to **swap**, and a replacement policy chooses which |
 
-Block 2's boot output has one more line:
+Block 2's boot output has two more lines:
 
 ```
 [boot] vm       ch. 13-16 regions: code rodata data heap guard stack; heap allocated by sbrk
+[boot] swap     ch. 21-22 swap device: 1024 slots of 4 KB (4 MB) in RAM; policies: fifo lru opt clock random
 ```
 
 ## 1. The address space: regions (ch. 13)
@@ -109,23 +113,26 @@ guard are fixed at the top. `kfork` copies the regions together with the memory.
 
 ```
 glass$ vmmap
-pid 2 (sh): page table 0x87fe8000, heap eager
-REGION  START       END         PERM  PAGES  PRESENT
-code    0x40001000  0x4000227a  r-x   2      2
-rodata  0x40003000  0x40003860  r--   1      1
-data    0x40004000  0x40004098  rw-   1      1
-heap    0x40005000  0x40005000  rw-   0      0
-guard   0x7fffb000  0x7fffc000  ---   1      0
-stack   0x7fffc000  0x80000000  rw-   4      4
-present pages: 8 (32 KB); page faults resolved: 0
+pid 2 (sh): page table 0x87be8000, heap eager
+REGION  START       END         PERM  PAGES  PRESENT  SWAPPED
+code    0x40001000  0x400023e2  r-x   2      2        0
+rodata  0x40003000  0x40003af8  r--   1      1        0
+data    0x40004000  0x40004098  rw-   1      1        0
+heap    0x40005000  0x40005000  rw-   0      0        0
+guard   0x7fffb000  0x7fffc000  ---   1      0        0
+stack   0x7fffc000  0x80000000  rw-   4      4        0
+present pages: 8 (32 KB), in swap: 0; page faults resolved: 0
 page table: 4 pages (16 KB) = 1 root + 1 level-1 + 2 level-0
 a linear table for the same 1 GB would take 262144 entries x 8 bytes = 2048 KB
 ```
 
 - `PAGES` is how many pages the region covers; `PRESENT` how many are really
   in the page table. For now they match, except for the guard and a lazy heap (§3).
-- `END` is exact to the byte: the shell's code ends at `0x4000227a`, in the
+  `SWAPPED` counts the pages in swap (§5): always 0 until swap is turned on.
+- `END` is exact to the byte: the shell's code ends at `0x400023e2`, in the
   middle of its second page.
+- The first line says how the heap is allocated: `eager` (by `sbrk`), `lazy`
+  (§3.3) or `managed by swap` (§5).
 - The last two lines are about the page table (§4.3).
 
 `vmmap PID` looks at another process; `vmmap` alone shows the shell.
@@ -314,24 +321,25 @@ not needed do not exist. Sv39 has three levels: a 39-bit address is
 glass$ vtop 2 0x7ffffff0
 pid 2 (sh), virtual address 0x7ffffff0
   VPN[2] = 1   VPN[1] = 511   VPN[0] = 511   offset = 0xff0
-  level 2: table 0x87fe8000 [  1] = 0x0000000021ff9c01 V-------  -> table 0x87fe7000
-  level 1: table 0x87fe7000 [511] = 0x0000000021ff8401 V-------  -> table 0x87fe1000
-  level 0: table 0x87fe1000 [511] = 0x0000000021ff80d7 VRW-U-AD  -> page 0x87fe0000
-  physical address 0x87fe0ff0
+  level 2: table 0x87be8000 [  1] = 0x0000000021ef9c01 V---------  -> table 0x87be7000
+  level 1: table 0x87be7000 [511] = 0x0000000021ef8401 V---------  -> table 0x87be1000
+  level 0: table 0x87be1000 [511] = 0x0000000021ef80d7 VRW-U-AD--  -> page 0x87be0000
+  physical address 0x87be0ff0
 ```
 
 - Each line is a memory access the hardware makes to translate: three
   accesses for every address, which is why the TLB is needed (lecture 8).
-- The bits are `V R W X U G A D`. A PTE with only `V` points to the next
+- The bits are `V R W X U G A D`, plus `T S`, two bits the hardware leaves
+  to software, which swap uses (§5.2). A PTE with only `V` points to the next
   level's table; one with `R`, `W` or `X` is a **leaf** and points to the page.
 - The PTE holds the physical page number shifted by 10 bits:
-  `0x21ff80d7 >> 10 << 12 = 0x87fe0000`.
+  `0x21ef80d7 >> 10 << 12 = 0x87be0000`.
 
 Other useful cases:
 
 | Address | What you see |
 |---|---|
-| `0x40001000` | the code: leaf `VR-XU-AD` |
+| `0x40001000` | the code: leaf `VR-XU-AD--` |
 | `0x50000000` | no region: entry 128 of the level-1 table is empty, `not valid` |
 | `0x80200000` | the kernel: a leaf already at level 2, a **gigapage** without the U bit |
 
@@ -352,7 +360,242 @@ A level-0 table covers 2 MB (512 pages): the page table grows with the memory
 **used**, not with the memory possible. Even with 64 MB in use, 144 KB
 against the 2048 KB of a linear table.
 
-## 5. Review questions
+## 5. Swapping: mechanisms and policies (ch. 21 and 22)
+
+> **In short.** OSTEP ch. 21 (swapping: the mechanisms) and 22 (the policies).
+> Files: `kernel/swap.c`, `kernel/swap.h`, `kernel/replace.c`, `kernel/vmspace.c` (`fault`).
+> Commands: `vm frames=N replace=P disk=T seed=S`, `vmstat [PID]`. Programs: `refs`, `wset`.
+> Tool: `tools/paging.py`, which `run.sh` calls by itself.
+
+### 5.1 The idea
+
+Up to now every page of the heap had its own frame of physical memory, as long
+as there was free memory. Chapter 21 lets the address space be **larger than
+physical memory**: pages that do not fit go to a *swap device*, and come back
+on a page fault when they are needed. Chapter 22 asks which page to send away
+when memory is full: the **replacement policy**.
+
+In GlassOS the limit is set by hand, so a few pages are enough to see
+everything happen:
+
+```
+glass$ vm frames=3 replace=lru disk=0
+memory: lazy=0 (heap pages allocated at the first access)
+swap: frames=3 replace=lru disk=0
+```
+
+- `frames=N` gives the heap pages of **all** processes N physical frames (at
+  most 256). `frames=0` (the default) turns swap off: block 2 works as in §3.
+- `replace=` chooses the policy: `fifo`, `lru`, `opt`, `clock`, `random`.
+- `disk=T`: each page-in or page-out costs T ticks (§5.7). `seed=S` sets the
+  seed of `random`.
+
+Only the heap is managed by swap: code, data and stack stay in memory, so
+the counts are those of the program's references, as in the OSTEP homework.
+With `frames` > 0 the heap is always lazy: `sbrk` allocates nothing.
+
+At boot:
+
+```
+[boot] swap     ch. 21-22 swap device: 1024 slots of 4 KB (4 MB) in RAM; policies: fifo lru opt clock random
+```
+
+The "disk" is 4 MB of RAM set aside at boot (`swapslot[]`): a real disk
+arrives in block 4. Its slowness is simulated by `disk=T`.
+
+### 5.2 Where a page is: the PTE
+
+A heap page can be in three states. The kernel writes them in the PTE, using
+two of the bits RISC-V leaves to software (8 and 9, the `T` and `S` in `vtop`):
+
+| State | PTE | `vtop` |
+|---|---|---|
+| never touched | 0 | `not valid` |
+| in memory (resident) | `TRK` + the frame's PPN; `V` only if it is the "hot" page | `VRW-U-ADT-` or `-RW-U-ADT-` |
+| in swap | `SWAP` + the **slot number** in the PPN field; `V` = 0 | `-RW-U-AD-S` |
+
+This is the *present bit* of chapter 21: with `V` = 0 the hardware raises a
+page fault and the kernel finds the page's position in the PTE itself, as
+the book says (the disk address goes where the PFN would be).
+
+The frames are described by the **frame table** (`frames[]` in
+`kernel/swap.h`): for each frame, the process and the page that use it, when
+it was loaded (`loaded`), when it was last used (`lastref`) and the `use` bit
+for the clock. The policies read only this table.
+
+### 5.3 Seeing every reference: the "hot" page
+
+LRU needs to know **every** time a page is used, but the hardware says
+nothing when a translation succeeds. Real hardware sets the A (accessed)
+bit, which the clock algorithm reads; to compare GlassOS with
+`paging-policy.py` reference by reference, it takes more.
+
+The solution: of each process's resident heap pages, **only one is valid**
+in the page table, the "hot" one (`p->hot`). Moving to another page causes a
+fault even if the page is in memory. The kernel counts the reference
+(**hit**), makes the old page invalid and the new one valid, and the program
+goes on. As long as the program stays on the same page, it pays nothing.
+
+It costs a trap each time the program changes page, and gives the exact
+sequence of references (the *reference stream*) the OSTEP simulator works on.
+
+### 5.4 The page fault, from swap
+
+`fault()` (§3.2) hands the heap faults to `swapfault()` when swap is on:
+
+```
+             PTE has TRK? (the page is in memory)
+              │yes                         │no
+              ▼                            ▼
+   hit: lastref, use = 1           miss: free frame?
+   it becomes the hot page          │no                         │yes
+                                    ▼                           │
+                       repl->pick() chooses a victim            │
+                       page-out: content → free slot,           │
+                       PTE ← SWAP + slot, frame free            │
+                                    └──────────────┬────────────┘
+                                                   ▼
+                                 PTE has SWAP? page-in: slot → frame, slot freed
+                                 otherwise a zero page (demand zero)
+                                 PTE ← TRK + frame; it becomes the hot page
+                                 disk > 0: the process waits for the disk
+```
+
+Each reference gives a `REF` event, each page-out an `EVICT`:
+
+```
+@ t=7 cpu=0 REF pid=3 page=0 miss victim=- mem=0
+@ t=7 cpu=0 REF pid=3 page=1 miss victim=- mem=0,1
+@ t=7 cpu=0 EVICT pid=3 page=0 slot=0
+@ t=7 cpu=0 REF pid=3 page=2 miss victim=0 mem=1,2
+```
+
+`page` counts the pages from the start of the heap, as `paging-policy.py`
+numbers them. `mem` lists the frames in the policy's order (for LRU from
+least to most recently used, otherwise in load order). A page of another
+process appears as `pid:page`.
+
+The rest of the kernel knows about swap in a few places:
+
+- **`fork`** (`copytree` in `kernel/vm.c`): the child's pages managed by swap
+  are copied into new swap slots (`swapdup`). The child brings them in with
+  page faults, as needed.
+- **`exit` and `exec`**: `swapforget` frees the frames; `freetree` frees the
+  slots of the pages in swap.
+- **`sbrk` with a negative argument**: `swaprelease` frees frames and slots.
+- **`copyin`/`copyout`**: `userpage` calls `vmfault`, which also handles swap.
+  If a program does `wait(&status)` with `status` in swap, the kernel brings
+  the page in to write the result there.
+
+### 5.5 The policies
+
+The five policies are plugins, like the schedulers of block 1: a
+`struct repl_policy { name, pick }` in `kernel/replace.c`. `pick` looks at the
+frame table and returns the victim.
+
+| Policy | Victim | OSTEP |
+|---|---|---|
+| `fifo` | the page loaded first (smallest `loaded`) | §22.3 |
+| `lru` | the page used least recently (smallest `lastref`) | §22.5 |
+| `opt` | the page that will be used furthest in the future (Belady) | §22.2 |
+| `clock` | a hand goes round the frames: with `use` = 1 the page gets a second chance and `use` goes to 0; the first with `use` = 0 is the victim | §22.8 |
+| `random` | any page (xorshift generator, `vm seed=N`) | §22.4 |
+
+**OPT needs to know the future.** As SJF did in block 1, the program tells
+the kernel in advance: `refs` passes its list of pages with
+`sysctl(SC_FUTURE, list, n)`, and `opt_pick` looks for the next use of each
+page from the current reference onward. Pages of other processes count as
+"never used again". Ties go to the page loaded last, as in
+`paging-policy.py`.
+
+### 5.6 The demo: GlassOS against `paging-policy.py`
+
+`refs` touches the pages of its heap in the given order:
+
+```
+refs 0,1,2,0,1,3,0,3,1,2,1    the pages, in order (the example of ch. 22)
+refs loop 5 4                 pages 0..4, four times (the "looping" workload)
+```
+
+`tools/run.sh demos/swap.txt` runs the example of chapter 22 with each
+policy and 3 frames. `tools/paging.py` then rebuilds, from the `REF` events,
+the output of `paging-policy.py -c` and prints the equivalent command:
+
+```
+== Experiment 2: replace=lru frames=3, pid 4 ==
+Access: 0  MISS LRU ->          [0] <- MRU Replaced:- [Hits:0 Misses:1]
+Access: 1  MISS LRU ->       [0, 1] <- MRU Replaced:- [Hits:0 Misses:2]
+Access: 2  MISS LRU ->    [0, 1, 2] <- MRU Replaced:- [Hits:0 Misses:3]
+Access: 0  HIT  LRU ->    [1, 2, 0] <- MRU Replaced:- [Hits:1 Misses:3]
+Access: 1  HIT  LRU ->    [2, 0, 1] <- MRU Replaced:- [Hits:2 Misses:3]
+Access: 3  MISS LRU ->    [0, 1, 3] <- MRU Replaced:2 [Hits:2 Misses:4]
+...
+FINALSTATS hits 6   misses 5   hitrate 54.55
+
+Same experiment in OSTEP (vm-beyondphys-policy):
+  ./paging-policy.py -a 0,1,2,0,1,3,0,3,1,2,1 -p LRU -C 3 -c
+```
+
+The results (hit rate, measured):
+
+| Workload | FIFO | LRU | OPT | Clock | Random |
+|---|---|---|---|---|---|
+| `0,1,2,0,1,3,0,3,1,2,1`, 3 frames | 36.36 | 54.55 | 54.55 | 36.36 | 45.45 |
+| `loop 5 4`, 4 frames | 0 | 0 | 60 | 0 | 45 |
+
+- **FIFO, LRU and OPT are identical** to `paging-policy.py`, line by line.
+- **Clock** in `paging-policy.py` chooses at random which pages to look at;
+  GlassOS has a real hand. On these workloads every page is used again
+  before the hand comes back to it, so all the `use` bits are set and clock
+  gives the same result as FIFO. Compare the trend, not every reference.
+- **Random** uses a different generator: same order of magnitude, different
+  choices.
+- **The loop** is the case of §22.6: with one page fewer than the loop, LRU
+  and FIFO always throw out the page that is needed next (0%), while OPT keeps
+  60% and even random does better than LRU.
+
+`vmstat` shows the totals of all processes (since the last `vm frames=` or
+`replace=`), and `vmstat PID` those of one process. After the thrashing demo
+of §5.7:
+
+```
+glass$ vmstat
+60 references, 0 hits, 60 misses, hit rate 0.00%
+page-ins 54, page-outs 56; frames 0/4; swap slots 0/1024
+```
+
+### 5.7 Thrashing and the cost of the disk
+
+With `disk=T`, each page-in and each page-out blocks the process for T ticks
+(`BLOCK why=swap` in the trace, `w` in the Gantt), and in the meantime
+another process runs. This is §21.3: while one process waits for the disk,
+the CPU goes to another one.
+
+`wset N R` is a job with a working set of N pages: it goes round them R
+times, using one tick of CPU per page. `demos/thrashing.txt` starts two of
+them, with 3 pages each, under round robin:
+
+```
+vm frames=6 replace=lru disk=2      the two working sets fit: 6 pages
+wset 3 10 & wset 3 10
+vm frames=4                         they do not fit: 4 frames for 6 pages
+wset 3 10 & wset 3 10
+```
+
+| Frames | Hit rate | Both finish at | CPU used |
+|---|---|---|---|
+| 6 | 90% (only the first 3 references are misses) | t = 60 | 60 ticks |
+| 4 | 0%: every reference is a miss | t = 170 | 60 ticks |
+
+With 4 frames the two jobs keep taking pages from each other: each page
+brought in is thrown out before it is used again. The CPU work is the same,
+but the time almost triples and is spent waiting for the disk. This is
+**thrashing** (§22.10): the working sets of the running processes do not fit
+in memory. The remedies in the book are to run fewer processes
+(*admission control*) or to buy memory: here, `wset 3 10` alone with 4
+frames goes back to 90%.
+
+## 6. Review questions
 
 1. What is the difference between a region and a page present in the page table? How can there be one without the other?
 2. Why, after a resolved page fault, does the program repeat the same instruction, while after a system call it continues from the next one?
@@ -362,6 +605,11 @@ against the 2048 KB of a linear table.
 6. Why does `mem & mem` print the same address in both processes?
 7. How many memory accesses does it take to translate an address in Sv39? And a kernel address?
 8. With `heap 65536 65536` the page table takes 36 pages. Where does the number 36 come from?
+9. With swap on, a heap page that is in memory can still cause a page fault. When, and why does GlassOS do it on purpose?
+10. Where does the kernel write the position in swap of a page that is not in memory? Why can it use that field?
+11. On `refs loop 5 4` with 4 frames LRU gets 0% hits and random 45%. Why does the "smarter" policy do worse?
+12. Why can OPT not be used in a real system? How does GlassOS manage to run it?
+13. In the thrashing demo the CPU used is the same with 6 and with 4 frames, but the time almost triples. Where does the time go, and what could the operating system do about it?
 
 <details>
 <summary><b>Answers</b></summary>
@@ -392,6 +640,25 @@ against the 2048 KB of a linear table.
    2 MB. The heap goes from `0x40004000` to `0x44004000`: 64 MB that, starting
    16 KB after the beginning of a table, touch 33 of them (the first is shared
    with the code). The thirty-fourth is the stack's, at the top of user space.
+9. When the program moves to another resident page: only the "hot" page is
+   valid, so touching any other one faults. The kernel counts the reference
+   (a hit) and moves the hot page. It does this to see every reference, which
+   LRU and the comparison with `paging-policy.py` need: the hardware says
+   nothing when a translation succeeds.
+10. In the PTE itself: the `SWAP` bit is set, `V` is clear, and the slot
+    number goes in the PPN field. With `V` = 0 the hardware ignores the rest of
+    the PTE, so the kernel can use it as it likes (OSTEP §21.2).
+11. In the loop each page is needed again exactly when it is the oldest:
+    LRU (and FIFO) throw out precisely the page that will be needed next.
+    Random sometimes throws out a page that is needed later, and keeps some hits.
+12. It needs to know the future references. GlassOS asks the program for
+    them in advance (`SC_FUTURE`), as SJF did with job lengths in block 1:
+    `refs` knows its list. A real program does not know it, so OPT is used
+    only as a yardstick for the other policies.
+13. Waiting for the disk: every reference is a miss, and each miss costs a
+    page-out and a page-in (2 ticks each). The two working sets (6 pages) do
+    not fit in 4 frames. The system can run fewer processes at once
+    (admission control: one `wset` alone gets 90%), or have more memory.
 
 </details>
 
@@ -400,16 +667,20 @@ against the 2048 KB of a linear table.
 | File | What changes |
 |---|---|
 | `kernel/vmspace.c` | **new**: regions, page faults, `sbrk`, `vmmap`, `vtop`, the `lazy` key |
-| `kernel/proc.h` | `struct region`, `rg[NREGION]` and `nfaults` in `struct proc` |
-| `kernel/exec.c` | builds the regions from the ELF segments |
-| `kernel/proc.c` | `kfork` copies the regions |
+| `kernel/swap.c`, `kernel/swap.h` | **new**: frame table, swap device, `swapfault`, page-in and page-out, the swap keys |
+| `kernel/replace.c` | **new**: the replacement policies `fifo`, `lru`, `opt`, `clock`, `random` |
+| `kernel/proc.h` | `struct region`, `rg[NREGION]` and `nfaults` in `struct proc`; the hot page, the counters and the future references for swap |
+| `kernel/exec.c` | builds the regions from the ELF segments; frees the frames of the old image |
+| `kernel/proc.c` | `kfork` copies the regions; `freeproc` frees the frames |
+| `kernel/main.c` | calls `swapinit` |
 | `kernel/trap.c` | page faults (`scause` 12, 13, 15) go to `userfault` |
-| `kernel/vm.c` | `walk` exported, `uvmunmap`, `userpage` allocates lazy pages |
+| `kernel/vm.c` | `walk` exported, `uvmunmap`, `userpage` allocates lazy pages; fork and exit know about pages in swap |
 | `kernel/syscall.c`, `kernel/sched.c` | three new calls; the memory keys go to `vmctl` |
 | `user/umalloc.c` | **new**: `malloc` and `free` |
-| `user/mem.c`, `heap.c`, `fault.c`, `stack.c` | **new**: the demo programs |
-| `user/sh.c` | `vm`, `vmmap`, `vtop` commands |
-| `demos/address-space.txt`, `paging.txt` | **new**: the demos of lectures 4 and 7 |
+| `user/mem.c`, `heap.c`, `fault.c`, `stack.c`, `refs.c`, `wset.c` | **new**: the demo programs |
+| `user/sh.c` | `vm`, `vmmap`, `vtop`, `vmstat` commands |
+| `tools/paging.py` | **new**: rebuilds the output of `paging-policy.py` from the `REF` events; `run.sh` calls it |
+| `demos/address-space.txt`, `paging.txt`, `swap.txt`, `thrashing.txt` | **new**: the demos of lectures 4, 7 and 9 |
 
 ## Appendix B. New system calls, keys and events
 
@@ -425,8 +696,18 @@ Numbers 15 to 19 stay free for the labs.
 |---|---|---|
 | `SC_LAZY` (14) | `vm lazy=0\|1` | heap allocated by `sbrk` or at the first access |
 | `SC_VMSHOW` (15) | `vm` | prints the configuration |
+| `SC_FRAMES` (16) | `vm frames=N` | frames for the heap pages (0 = swap off, at most 256); resets the counters |
+| `SC_REPLACE` (17) | `vm replace=P` | replacement policy: `RP_FIFO` 0, `RP_LRU` 1, `RP_OPT` 2, `RP_CLOCK` 3, `RP_RANDOM` 4; resets the counters |
+| `SC_DISK` (18) | `vm disk=T` | ticks for each page-in or page-out |
+| `SC_VMSTAT` (19) | `vmstat [PID]` | prints references, hits and misses (all processes, or one) |
+| `SC_FUTURE` (20) | (used by `refs`) | the list of the caller's future references, for OPT |
+| `SC_VMSEED` (21) | `vm seed=N` | seed of the `random` policy |
 
 | Event | When |
 |---|---|
 | `SBRK pid= old= new=` | every `sbrk` |
-| `FAULT pid= va= region= type=` | every page fault; `type` is `lazy` (resolved), `segv`, `prot`, `stack` or `nomem`; `from=kernel` if it comes from `copyin`/`copyout` |
+| `FAULT pid= va= region= type=` | every page fault; `type` is `lazy` (resolved), `segv`, `prot`, `stack` or `nomem`; `from=kernel` if it comes from `copyin`/`copyout`. With swap on, the heap faults that succeed give `REF` instead |
+| `REF pid= page= hit\|miss victim= mem=` | every reference to a heap page managed by swap (§5.4) |
+| `EVICT pid= page= slot=` | every page-out |
+| `VMPOLICY replace= frames= disk=` | at `trace on` and at every change of the swap configuration |
+| `BLOCK pid= why=swap` | the process waits for the disk (`disk` > 0) |

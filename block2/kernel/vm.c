@@ -10,6 +10,7 @@
 #include "defs.h"
 #include "riscv.h"
 #include "proc.h"
+#include "swap.h"
 
 pagetable_t kernel_pt;
 
@@ -94,7 +95,11 @@ static void freetree(pagetable_t t, int level)
 {
   for (int i = 0; i < 512; i++) {
     pte_t pte = t[i];
-    if (!(pte & PTE_V))
+    if (level == 0 && (pte & PTE_SWAP)) {   // a page in swap: free its slot
+      swapfreeslot(PTE2PA(pte) >> 12);
+      continue;
+    }
+    if (!(pte & (PTE_V | PTE_TRK)))
       continue;
     if (level == 0)
       kfree((void *)PTE2PA(pte));
@@ -116,6 +121,12 @@ static int copytree(pagetable_t src, pagetable_t dst, int level)
 {
   for (int i = 0; i < 512; i++) {
     pte_t pte = src[i];
+    if (level == 0 && (pte & (PTE_TRK | PTE_SWAP))) {
+      // a page managed by swap: the child's copy starts in swap
+      if (!(dst[i] = swapdup(pte)))
+        return -1;
+      continue;
+    }
     if (!(pte & PTE_V))
       continue;
     void *mem = kalloc();
@@ -154,7 +165,9 @@ static uint64 userpage(pagetable_t pt, uint64 va, int need)
   if (va < USER_BASE || va >= USER_TOP)
     return 0;
   pte_t *pte = walk(pt, va, 0);
-  if (!pte || !(*pte & PTE_V)) {
+  // A few tries: with a slow swap device the process may sleep in vmfault,
+  // and meanwhile another process may take the page away again.
+  for (int tries = 0; (!pte || !(*pte & PTE_V)) && tries < 4; tries++) {
     struct proc *p = myproc();
     if (!p || p->pagetable != pt || vmfault(p, va, need & (PTE_R | PTE_W | PTE_X)) != 0)
       return 0;

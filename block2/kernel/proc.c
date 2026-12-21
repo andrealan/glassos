@@ -66,6 +66,7 @@ found:
 
 static void freeproc(struct proc *p)
 {
+  swapforget(p);
   if (p->pagetable)
     uvmfree(p->pagetable);
   p->pagetable = 0;

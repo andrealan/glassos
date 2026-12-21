@@ -1,0 +1,16 @@
+# Lecture 9 - Thrashing (OSTEP ch. 22.10)
+# Two jobs, each with a working set of 3 pages, 1 tick of CPU per page,
+# under round robin: they alternate page after page. Each page-in or
+# page-out costs 2 ticks of disk ("vm disk=2"): the job waits blocked (w).
+sched rr q=1
+vm frames=6 replace=lru disk=2
+trace on
+wset 3 10 & wset 3 10
+# 6 frames hold both working sets: after the first 6 misses, only hits.
+# With 4 frames the two jobs keep taking pages from each other: every
+# reference is a miss and the jobs spend most of the time waiting for the disk.
+vm frames=4
+wset 3 10 & wset 3 10
+trace off
+vm frames=0 disk=0 replace=fifo
+sched fifo

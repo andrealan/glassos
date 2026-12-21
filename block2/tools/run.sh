@@ -36,3 +36,7 @@ echo
 if grep -aq '^@ ' "$log"; then
   python3 tools/gantt.py "$log" --html "out/$name.html"
 fi
+# Block 2: page replacement, if the demo used swap with the trace on
+if grep -aq '^@ .* REF ' "$log"; then
+  python3 tools/paging.py "$log"
+fi

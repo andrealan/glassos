@@ -28,6 +28,7 @@ void main(uint64 hartid, uint64 dtb)
   uartinit();
   kinit();
   kvminit();
+  swapinit();
   procinit();
   sched_init();
   trapinit();

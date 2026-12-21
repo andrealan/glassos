@@ -18,5 +18,6 @@
 #define TICK_HZ       100          // 1 tick = 10 ms
 #define MAXARG        16
 #define MAXLEVELS     8            // maximum number of MLFQ queues
+#define NFUTURE       128          // page references a process can declare for OPT
 
 #endif

@@ -45,6 +45,10 @@ struct proc {
   pagetable_t pagetable;
   struct region rg[NREGION]; // the heap ends at rg[RG_HEAP].end, the "break"
   int nfaults;              // page faults resolved by allocating a page
+  // Swap (kernel/swap.c): the page in use, references, the OPT "oracle"
+  uint64 hot;               // the only managed heap page valid right now
+  uint64 refs, hits, misses;
+  int future[NFUTURE], nfuture;
   uint64 kstack_top;
   struct trapframe tf;
   struct context ctx;

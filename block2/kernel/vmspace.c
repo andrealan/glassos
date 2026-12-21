@@ -11,6 +11,7 @@
 #include "defs.h"
 #include "riscv.h"
 #include "proc.h"
+#include "swap.h"
 #include "../include/syscall.h"
 
 int mem_lazy;   // 1: sbrk only moves the break; pages arrive at the first access
@@ -58,6 +59,10 @@ static int fault(struct proc *p, uint64 va, int need, int *region)
   if ((p->rg[r].perm & need) != need)
     return F_PROT;
   pte_t *pte = walk(p->pagetable, va, 0);
+  if (r == RG_HEAP && (mem_frames || (pte && (*pte & (PTE_TRK | PTE_SWAP))))) {
+    int s = swapfault(p, va);   // a heap page managed by swap: kernel/swap.c
+    return s == 0 ? F_OK : s == 2 ? F_PROT : F_NOMEM;
+  }
   if (pte && (*pte & PTE_V))
     return F_PROT;   // the page is there: the fault was about permissions
   if (uvmmap(p->pagetable, PGROUNDDOWN(va), p->rg[r].perm | PTE_U) < 0)
@@ -71,6 +76,7 @@ static int fault(struct proc *p, uint64 va, int need, int *region)
 int vmfault(struct proc *p, uint64 va, int need)
 {
   int r, f = fault(p, va, need, &r);
+  if (f != F_OK || !mem_frames)   // with swap on, REF events say it all
   trace("FAULT pid=%d va=0x%lx region=%s type=%s from=kernel", p->pid, va,
         r >= 0 ? rgname[r] : "none", fname[f]);
   return f == F_OK ? 0 : -1;
@@ -82,6 +88,7 @@ void userfault(struct proc *p, uint64 scause, uint64 va)
   int need = scause == 12 ? PTE_X : scause == 13 ? PTE_R : PTE_W;
   const char *access = scause == 12 ? "execute" : scause == 13 ? "read" : "write";
   int r, f = fault(p, va, need, &r);
+  if (f != F_OK || !mem_frames)
   trace("FAULT pid=%d va=0x%lx region=%s type=%s", p->pid, va,
         r >= 0 ? rgname[r] : "none", fname[f]);
   if (f == F_OK)
@@ -119,7 +126,7 @@ long vmsbrk(long n)
   if (n > 0 && (uint64)n > p->rg[RG_GUARD].start - old)
     return -1;
   uint64 new = old + n;
-  if (n > 0 && !mem_lazy) {
+  if (n > 0 && !mem_lazy && !mem_frames) {   // with swap on, always on demand
     for (uint64 va = PGROUNDUP(old); va < PGROUNDUP(new); va += PGSIZE)
       if (uvmmap(p->pagetable, va, h->perm | PTE_U) < 0) {
         uvmunmap(p->pagetable, PGROUNDUP(old), va);
@@ -127,6 +134,7 @@ long vmsbrk(long n)
       }
   }
   if (n < 0) {
+    swaprelease(p, PGROUNDUP(new), PGROUNDUP(old));
     uvmunmap(p->pagetable, PGROUNDUP(new), PGROUNDUP(old));
     sfence_vma();
   }
@@ -144,10 +152,10 @@ long vmctl(int key, long a, long b)
     return 0;
   case SC_VMSHOW:
     kprintf("memory: lazy=%d (heap pages %s)\n", mem_lazy,
-            mem_lazy ? "allocated at the first access" : "allocated by sbrk");
-    return 0;
+            mem_lazy || mem_frames ? "allocated at the first access" : "allocated by sbrk");
+    return swapctl(key, a, b);
   }
-  return -1;
+  return swapctl(key, a, b);   // the swap keys: kernel/swap.c
 }
 
 // ---- vmmap and vtop: looking inside an address space ----
@@ -157,12 +165,13 @@ static struct proc *getproc(int pid)
   return pid == 0 ? myproc() : findproc(pid);
 }
 
-static int resident(pagetable_t pt, uint64 from, uint64 to)
+// Pages of [from, to) in memory (want = PTE_V | PTE_TRK) or in swap (PTE_SWAP).
+static int countpages(pagetable_t pt, uint64 from, uint64 to, int want)
 {
   int n = 0;
   for (uint64 va = PGROUNDDOWN(from); va < to; va += PGSIZE) {
     pte_t *pte = walk(pt, va, 0);
-    if (pte && (*pte & PTE_V))
+    if (pte && (*pte & want))
       n++;
   }
   return n;
@@ -176,19 +185,21 @@ int vmmap(int pid)
     return -1;
   pagetable_t pt = p->pagetable;
   kprintf("pid %d (%s): page table 0x%lx, heap %s\n", p->pid, p->name, (uint64)pt,
-          mem_lazy ? "lazy" : "eager");
-  kprintf("REGION  START       END         PERM  PAGES  PRESENT\n");
-  int total = 0;
+          mem_frames ? "managed by swap" : mem_lazy ? "lazy" : "eager");
+  kprintf("REGION  START       END         PERM  PAGES  PRESENT  SWAPPED\n");
+  int total = 0, swapped = 0;
   for (int i = 0; i < NREGION; i++) {
     struct region *r = &p->rg[i];
     uint64 end = PGROUNDUP(r->end);
     int pages = (end - PGROUNDDOWN(r->start)) / PGSIZE;
-    int res = r->end > r->start ? resident(pt, r->start, end) : 0;
+    int res = r->end > r->start ? countpages(pt, r->start, end, PTE_V | PTE_TRK) : 0;
+    int sw = r->end > r->start ? countpages(pt, r->start, end, PTE_SWAP) : 0;
     char perm[4];
     permstr(r->perm, perm);
-    kprintf("%-7s 0x%08lx  0x%08lx  %s   %-6d %d\n", rgname[i], r->start, r->end,
-            perm, r->end > r->start ? pages : 0, res);
+    kprintf("%-7s 0x%08lx  0x%08lx  %s   %-6d %-8d %d\n", rgname[i], r->start, r->end,
+            perm, r->end > r->start ? pages : 0, res, sw);
     total += res;
+    swapped += sw;
   }
   // Page table pages: the root, the level-1 table, the level-0 tables.
   int l0 = 0, l1 = 0;
@@ -199,7 +210,9 @@ int vmmap(int pid)
       if (t[i] & PTE_V)
         l0++;
   }
-  kprintf("present pages: %d (%d KB); page faults resolved: %d\n", total, total * 4, p->nfaults);
+  kprintf("present pages: %d (%d KB), in swap: %d; page faults resolved: %d\n",
+          total, total * 4, swapped, p->nfaults);
+  swapstats(p);
   kprintf("page table: %d pages (%d KB) = 1 root + %d level-1 + %d level-0\n",
           1 + l1 + l0, (1 + l1 + l0) * 4, l1, l0);
   kprintf("a linear table for the same 1 GB would take %d entries x 8 bytes = %d KB\n",
@@ -209,10 +222,10 @@ int vmmap(int pid)
 
 static void ptebits(pte_t pte, char *s)
 {
-  const char *names = "VRWXUGAD";
-  for (int i = 0; i < 8; i++)
+  const char *names = "VRWXUGADTS";   // T, S: the software bits of swap.h
+  for (int i = 0; i < 10; i++)
     s[i] = pte & (1L << i) ? names[i] : '-';
-  s[8] = 0;
+  s[10] = 0;
 }
 
 // vtop(pid, va): the translation of va, level by level (OSTEP ch. 20).
@@ -230,13 +243,19 @@ int vtop(int pid, uint64 va)
   for (int level = 2; level >= 0; level--) {
     int idx = PX(level, va);
     pte_t pte = t[idx];
-    char bits[9];
+    char bits[11];
     ptebits(pte, bits);
     kprintf("  level %d: table 0x%lx [%3d] = 0x%016lx %s", level, (uint64)t, idx, pte, bits);
     if (!(pte & PTE_V)) {
       int r = findregion(p, va);
       kprintf("  not valid\n");
-      if (r < 0)
+      if (level == 0 && (pte & PTE_TRK))
+        kprintf("  in memory at 0x%lx, but not the page in use: the next access is a reference (swap)\n",
+                PTE2PA(pte));
+      else if (level == 0 && (pte & PTE_SWAP))
+        kprintf("  in swap, slot %lu (the PPN field holds the slot): the next access is a page-in\n",
+                PTE2PA(pte) >> 12);
+      else if (r < 0)
         kprintf("  no region: an access is a segmentation fault\n");
       else if (r == RG_GUARD)
         kprintf("  guard page: an access is a stack overflow\n");

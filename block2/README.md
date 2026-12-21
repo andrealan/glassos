@@ -18,11 +18,11 @@ Installation is described in the [main README](../README.md#requirements).
 | 6 | Free-space management | ch. 17 | planned |
 | 7 | Paging, multi-level tables | ch. 18, 20 | done |
 | 8 | TLB | ch. 19 | planned |
-| 9 | Swapping: mechanisms and policies | ch. 21-22 | lazy allocation done; swap planned |
+| 9 | Swapping: mechanisms and policies | ch. 21-22 | done |
 
 - [Usage](#usage)
 - [What is new](#what-is-new)
-- [Internals handout](docs/internals-block2.md): regions, `sbrk` and `malloc`, page faults, `vtop` and page table sizes; with review questions and answers
+- [Internals handout](docs/internals-block2.md): regions, `sbrk` and `malloc`, page faults, `vtop` and page table sizes, swap and replacement policies; with review questions and answers
 
 ## Usage
 
@@ -37,6 +37,8 @@ make demo D=demos/address-space.txt
 |---|---|---|
 | `address-space.txt` | 4 | the regions of a process, `mem & mem` (same address, different integers), invalid accesses explained, stack overflow, eager and lazy heap |
 | `paging.txt` | 7 | `vtop` on code, stack, an unmapped address and the kernel; page table size as the heap grows, compared with a linear table |
+| `swap.txt` | 9 | FIFO, LRU, OPT, clock and random on the example of ch. 22 and on a loop, with the output of `paging-policy.py` rebuilt by `tools/paging.py` |
+| `thrashing.txt` | 9 | two jobs whose working sets fit in 6 frames and not in 4: 90% against 0% hits, the time almost triples |
 
 All the [block 1 demos](../block1/README.md#demos) work here too, with the same results.
 
@@ -48,6 +50,10 @@ All the [block 1 demos](../block1/README.md#demos) work here too, with the same 
 | `vm lazy=0\|1` | heap pages allocated by `sbrk` (0, default) or at the first access (1) |
 | `vmmap [PID]` | regions, present pages and page table size of a process (default: the shell) |
 | `vtop PID ADDR` | translate a virtual address level by level (`ADDR` in hex, `0x...`) |
+| `vm frames=N` | give the heap pages N physical frames, the rest goes to swap (0 = swap off, default) |
+| `vm replace=fifo\|lru\|opt\|clock\|random` | replacement policy |
+| `vm disk=T` | each page-in or page-out costs T ticks; `vm seed=N` seeds `random` |
+| `vmstat [PID]` | references, hits, misses and hit rate (all processes, or one) |
 
 The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `ps`, ...) are unchanged.
 
@@ -59,6 +65,8 @@ The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `p
 | `heap KB [TOUCH]` | grows the heap by KB kilobytes, touches TOUCH of them, prints its map |
 | `fault null\|code\|kernel\|heap` | an invalid access on purpose (`null.c` from chapter 14 and more) |
 | `stack` | recursion until the stack runs into the guard page |
+| `refs 0,1,2,...` / `refs loop N R` | touches heap pages in the given order (the `-a` of `paging-policy.py`) |
+| `wset N R` | a job with a working set of N pages, R rounds, 1 tick of CPU per page |
 
 ## What is new
 
@@ -69,7 +77,11 @@ The [block 1 commands](../block1/README.md#shell-commands) (`sched`, `trace`, `p
   for segmentation faults, protection faults and stack overflows.
 - **`vmmap`** and **`vtop`**: the address space and the page table, visible
   from the shell.
-- **Trace events** `SBRK` and `FAULT`.
+- **Swap** (`kernel/swap.c`, `kernel/replace.c`): a frame limit, a swap
+  device, page-in and page-out, five replacement policies as plugins, a disk
+  latency that blocks the process.
+- **Trace events** `SBRK`, `FAULT`, `REF`, `EVICT`, `VMPOLICY`;
+  `tools/paging.py` turns `REF` into the output of `paging-policy.py`.
 
 The full list of changed files is in the
 [handout, appendix A](docs/internals-block2.md#appendix-a-new-and-changed-files).

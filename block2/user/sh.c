@@ -46,6 +46,9 @@ static void help(void)
          "  trace on|off     '@ ...' lines with kernel events (for tools/gantt.py)\n"
          "  ps               process table\n"
          "  vm [lazy=0|1]    memory settings: lazy=1 allocates heap pages at the first access\n"
+         "  vm frames=N replace=fifo|lru|opt|clock|random disk=T seed=N\n"
+         "                   swap: N frames for heap pages (0 = off), policy, ticks per disk access\n"
+         "  vmstat [PID]     swap statistics: references, hits, misses, page-ins, page-outs\n"
          "  vmmap [PID]      regions and pages of a process (default: the shell)\n"
          "  vtop PID ADDR    translate a virtual address, level by level (ADDR in hex: 0x...)\n"
          "  echo TEXT        print TEXT\n"
@@ -59,6 +62,9 @@ static void help(void)
          "  heap KB [TOUCH]  grow the heap by KB kilobytes, touch TOUCH of them, show the map\n"
          "  fault KIND       invalid access on purpose: null, code, kernel, heap\n"
          "  stack            recursion until the stack overflows\n"
+         "  refs 0,1,2,0,... touch heap pages in this order (as paging-policy.py -a)\n"
+         "  refs loop N R    touch pages 0..N-1, R times (the looping workload)\n"
+         "  wset N R         a job with a working set of N pages: R rounds, 1 tick per page\n"
          "  A & B & C        start A, B and C together (they arrive in the same tick)\n"
          "  t=N prog ...     give prog N lottery tickets\n");
 }
@@ -101,13 +107,33 @@ static void cmd_sched(int argc, char **argv)
   sysctl(SC_SHOW, 0, 0);
 }
 
+static const char *replnames[RP_COUNT] = { "fifo", "lru", "opt", "clock", "random" };
+
 static void cmd_vm(int argc, char **argv)
 {
   for (int i = 1; i < argc; i++) {
-    if (strncmp(argv[i], "lazy=", 5) == 0)
-      sysctl(SC_LAZY, atoi(argv[i] + 5), 0);
-    else
-      printf("vm: invalid parameter '%s'\n", argv[i]);
+    char *eq = strchr(argv[i], '=');
+    long r = -1;
+    if (eq) {
+      *eq = 0;
+      char *v = eq + 1;
+      if (strcmp(argv[i], "lazy") == 0) {
+        r = sysctl(SC_LAZY, atoi(v), 0);
+      } else if (strcmp(argv[i], "frames") == 0) {
+        r = sysctl(SC_FRAMES, atoi(v), 0);
+      } else if (strcmp(argv[i], "disk") == 0) {
+        r = sysctl(SC_DISK, atoi(v), 0);
+      } else if (strcmp(argv[i], "seed") == 0) {
+        r = sysctl(SC_VMSEED, atoi(v), 0);
+      } else if (strcmp(argv[i], "replace") == 0) {
+        for (int k = 0; k < RP_COUNT; k++)
+          if (strcmp(v, replnames[k]) == 0)
+            r = sysctl(SC_REPLACE, k, 0);
+      }
+      *eq = '=';
+    }
+    if (r < 0)
+      printf("vm: invalid parameter '%s' (lazy=0|1 frames=N replace=fifo|lru|opt|clock|random disk=T seed=N)\n", argv[i]);
   }
   sysctl(SC_VMSHOW, 0, 0);
 }
@@ -129,6 +155,9 @@ static int builtin(int argc, char **argv)
     ps();
   } else if (strcmp(argv[0], "vm") == 0) {
     cmd_vm(argc, argv);
+  } else if (strcmp(argv[0], "vmstat") == 0) {
+    if (sysctl(SC_VMSTAT, argc > 1 ? atoi(argv[1]) : 0, 0) < 0)
+      printf("vmstat: no such process\n");
   } else if (strcmp(argv[0], "vmmap") == 0) {
     if (vmmap(argc > 1 ? atoi(argv[1]) : 0) < 0)
       printf("vmmap: no such process\n");

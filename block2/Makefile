@@ -21,7 +21,7 @@ CFLAGS  = -Wall -O2 -g -march=rv64imac_zicsr_zifencei -mabi=lp64 -mcmodel=medany
 LDFLAGS = -nostdlib -no-pie -Wl,--no-warn-rwx-segments -Wl,-z,max-page-size=4096
 
 B = build
-UPROGS = init sh job iojob cpu forkdemo systest mem fault stack heap
+UPROGS = init sh job iojob cpu forkdemo systest mem fault stack heap refs wset
 
 KSRC = $(wildcard kernel/*.c) lib/format.c
 KASM = $(wildcard kernel/*.S)
